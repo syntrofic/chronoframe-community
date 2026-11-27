@@ -1,0 +1,17 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "./apps/self-hosted/.nuxt/tsconfig.app.json"
+    },
+    {
+      "path": "./apps/self-hosted/.nuxt/tsconfig.server.json"
+    },
+    {
+      "path": "./apps/self-hosted/.nuxt/tsconfig.shared.json"
+    },
+    {
+      "path": "./apps/self-hosted/.nuxt/tsconfig.node.json"
+    }
+  ]
+}
