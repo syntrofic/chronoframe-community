@@ -28,7 +28,7 @@ export function presentPhoto(
     width: photo.width,
     height: photo.height,
     aspectRatio:
-      photo.width && photo.height ? photo.height / photo.width : null,
+      photo.width && photo.height ? photo.width / photo.height : null,
     dateTaken: facts?.captured_at ?? date,
     lastModified: date,
     fileSize: photo.bytes,

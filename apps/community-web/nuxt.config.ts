@@ -37,9 +37,9 @@ export default defineNuxtConfig({
       gallery: {
         accountPaths: true,
         sourceUrl:
-          'https://github.com/syntrofic/chronoframe-community/tree/v1.3.1-community.1',
+          'https://github.com/syntrofic/chronoframe-community/tree/v1.3.1-community.2',
       },
-      VERSION: '1.3.1-community.1',
+      VERSION: '1.3.1-community.2',
       console: {
         apiBase: '',
         signInPath: '/',
