@@ -25,7 +25,7 @@ export const useImageLoader = (
   const t = $i18n.t
   if (highResLoaded || !isCurrentImage || error) return null
 
-  const loaderManager = new ImageLoaderManager(useEntryContext().value?.scope)
+  const loaderManager = new ImageLoaderManager(useGalleryPaths().stateScope)
 
   const cleanup = () => {
     loaderManager.cleanup()

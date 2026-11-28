@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url'
+import { galleryFontFamilies } from '../../packages/gallery/fonts'
 import { dayjsLocales } from '../../packages/gallery/i18n/i18n.options'
 
 const galleryPages = fileURLToPath(
@@ -36,10 +37,11 @@ export default defineNuxtConfig({
     public: {
       gallery: {
         accountPaths: true,
+        mapStyle: '',
         sourceUrl:
-          'https://github.com/syntrofic/chronoframe-community/tree/v1.3.1-community.2',
+          'https://github.com/syntrofic/chronoframe-community/tree/v1.3.1-community.3',
       },
-      VERSION: '1.3.1-community.2',
+      VERSION: '1.3.1-community.3',
       console: {
         apiBase: '',
         signInPath: '/',
@@ -72,12 +74,7 @@ export default defineNuxtConfig({
   },
   colorMode: { storageKey: 'cframe-color-mode' },
   icon: { serverBundle: 'local', clientBundle: { scan: true } },
-  fonts: {
-    families: [
-      { name: 'Rubik', weights: [400, 500, 600, 700], global: true },
-      { name: 'Noto Sans SC', weights: [400, 500, 600, 700], global: true },
-    ],
-  },
+  fonts: { families: galleryFontFamilies },
   hooks: {
     'pages:extend'(pages) {
       for (let index = pages.length - 1; index >= 0; index--) {

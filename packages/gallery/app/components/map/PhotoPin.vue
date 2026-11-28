@@ -23,6 +23,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
+const gallery = useGalleryPaths()
 const dayjs = useDayjs()
 const locationLabel = useLocationLabel()
 const marker = computed(() => props.clusterPoint.properties.marker!)
@@ -413,7 +414,7 @@ const onClick = () => {
                 <div class="relative px-3 py-2 space-y-1">
                   <!-- Header -->
                   <NuxtLink
-                    :to="`/${marker.id}`"
+                    :to="gallery.photo(marker.id)"
                     target="_blank"
                     rel="noopener"
                     class="flex items-center gap-2 text-neutral-900 dark:text-white group/link"

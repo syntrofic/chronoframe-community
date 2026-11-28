@@ -6,6 +6,7 @@ mod images;
 mod metadata;
 mod moderation;
 mod store;
+mod tours;
 mod workers;
 
 use anyhow::{Context, Result, bail, ensure};

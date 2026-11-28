@@ -11,6 +11,7 @@ struct Thumbnail {
     request_key: String,
     owner: String,
     source: String,
+    bytes: Option<i64>,
     state: String,
     parent_state: String,
     job_id: Option<String>,
@@ -23,11 +24,13 @@ async fn claim(db: &SqlitePool) -> Result<Option<Thumbnail>> {
     let row: Option<(String,String)> = sqlx::query_as(
         "UPDATE thumbnails SET lease=?,next_at=unixepoch()+?
          WHERE photo_id=(SELECT t.photo_id FROM thumbnails t JOIN uploads u ON u.id=t.photo_id
-          WHERE t.next_at<=unixepoch() AND (t.state NOT IN ('failed','ready') OR u.state IN ('deleting','deleted'))
+          WHERE t.next_at<=unixepoch() AND (t.state NOT IN ('failed','ready') OR u.state IN ('deleting','deleted')
+           OR (t.state='ready' AND u.state='approved' AND NOT EXISTS
+               (SELECT 1 FROM thumbnail_hashes h WHERE h.photo_id=t.photo_id)))
           ORDER BY t.next_at,u.created_at LIMIT 1) RETURNING photo_id,lease"
     ).bind(uuid()).bind(WORK_LEASE_SECONDS).fetch_optional(&mut *tx).await?;
     let result = if let Some((photo, lease)) = row {
-        sqlx::query_as("SELECT t.photo_id,t.request_key,u.owner,u.object_id AS source,
+        sqlx::query_as("SELECT t.photo_id,t.request_key,u.owner,u.object_id AS source,t.bytes,
                         t.state,u.state AS parent_state,t.job_id,t.object_id,t.lease
                         FROM thumbnails t JOIN uploads u ON t.photo_id=u.id WHERE t.photo_id=? AND t.lease=?")
             .bind(photo).bind(lease).fetch_optional(&mut *tx).await?
@@ -55,6 +58,45 @@ async fn advance(db: &SqlitePool, service: &ImageService, work: &Thumbnail) -> R
             .execute(db)
             .await?;
         WAKE.notify_one();
+        return Ok(());
+    }
+    if work.state == "ready" {
+        let object = work
+            .object_id
+            .as_deref()
+            .context("Missing thumbnail object")?;
+        let size = work
+            .bytes
+            .filter(|n| (1..=THUMB_BYTES).contains(n))
+            .context("Invalid thumbnail length")?;
+        let webp = service.content(object, size as u64).await?.bytes().await?;
+        let hash = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+            let mut image = image::ImageReader::with_format(
+                std::io::Cursor::new(webp),
+                image::ImageFormat::WebP,
+            );
+            let mut limits = image::Limits::default();
+            limits.max_image_width = Some(THUMB_EDGE as u32);
+            limits.max_image_height = Some(THUMB_EDGE as u32);
+            image.limits(limits);
+            let rgba = image.decode()?.thumbnail(100, 100).to_rgba8();
+            Ok(thumbhash::rgba_to_thumb_hash(
+                rgba.width() as usize,
+                rgba.height() as usize,
+                rgba.as_raw(),
+            ))
+        })
+        .await??;
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query("INSERT OR IGNORE INTO thumbnail_hashes(photo_id,hash)
+                     SELECT photo_id,? FROM thumbnails WHERE photo_id=? AND lease=? AND state='ready' AND object_id=?")
+            .bind(hash).bind(&work.photo_id).bind(&work.lease).bind(object).execute(&mut *tx).await?;
+        sqlx::query("UPDATE thumbnails SET lease=NULL,next_at=0 WHERE photo_id=? AND lease=?")
+            .bind(&work.photo_id)
+            .bind(&work.lease)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
         return Ok(());
     }
     let (state, job, object, bytes, delay) = match work.state.as_str() {

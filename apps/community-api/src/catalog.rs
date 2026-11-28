@@ -35,6 +35,7 @@ struct PhotoRow {
     image_reason: Option<String>,
     source: Option<String>,
     thumbnail_ready: bool,
+    thumbnail_hash: Option<String>,
     #[sqlx(flatten)]
     edit: Projection,
 }
@@ -46,6 +47,7 @@ struct PhotoView {
     created_at: i64,
     ready: bool,
     thumbnail_ready: bool,
+    thumbnail_hash: Option<String>,
     bytes: Option<i64>,
     width: Option<i64>,
     height: Option<i64>,
@@ -83,6 +85,9 @@ impl PhotoRow {
             created_at: self.created_at,
             ready,
             thumbnail_ready: ready && self.thumbnail_ready,
+            thumbnail_hash: self
+                .thumbnail_hash
+                .filter(|_| ready && self.thumbnail_ready),
             bytes: self.bytes,
             width: self.width,
             height: self.height,
@@ -95,7 +100,8 @@ impl PhotoRow {
 }
 
 const PHOTO_QUERY: &str = "
-    SELECT EXISTS(SELECT 1 FROM thumbnails t WHERE t.photo_id=u.id AND t.state='ready') AS thumbnail_ready, u.id,u.state,u.created_at,u.bytes,u.width,u.height,u.failure,u.review_reason AS image_reason,f.body AS source,";
+    SELECT EXISTS(SELECT 1 FROM thumbnails t WHERE t.photo_id=u.id AND t.state='ready') AS thumbnail_ready,
+           (SELECT lower(hex(h.hash)) FROM thumbnail_hashes h WHERE h.photo_id=u.id) AS thumbnail_hash, u.id,u.state,u.created_at,u.bytes,u.width,u.height,u.failure,u.review_reason AS image_reason,f.body AS source,";
 const PHOTO_FROM: &str = " FROM uploads u LEFT JOIN source_facts f ON f.photo_id=u.id ";
 
 #[derive(Deserialize)]

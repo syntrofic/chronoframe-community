@@ -1863,7 +1863,7 @@ const openImagePreview = (photo: Photo) => {
 
 const openInNewTab = (url: string) => {
   if (typeof window !== 'undefined') {
-    window.open(url, '_blank')
+    window.open(url, '_blank', 'noopener')
   }
 }
 
@@ -2977,7 +2977,9 @@ onUnmounted(() => {
                   :photo="previewingPhoto"
                   :index="0"
                   @visibility-change="() => {}"
-                  @open-viewer="openInNewTab(`/${previewingPhoto.id}`)"
+                  @open-viewer="
+                    openInNewTab(galleryPaths.photo(previewingPhoto.id))
+                  "
                 />
               </div>
             </div>

@@ -19,6 +19,15 @@ export function presentPhoto(
   const facts = photo.source
   const text = photo.text.published
   const date = new Date(photo.created_at * 1000).toISOString()
+  // EXIF wall-clock dates do not carry a timezone. Keep the photographed local time.
+  const captured = facts?.captured_at?.match(
+    /^(\d{4}):(\d{2}):(\d{2}) (\d{2}:\d{2}:\d{2})$/,
+  )
+  const capturedAt = captured
+    ? `${captured[1]}-${captured[2]}-${captured[3]}T${captured[4]}`
+    : null
+  const taken =
+    capturedAt && Number.isFinite(Date.parse(capturedAt)) ? capturedAt : null
   const url =
     base + '/' + encodeURIComponent(photo.id) + (ownerMedia ? '/content' : '')
   return {
@@ -29,7 +38,7 @@ export function presentPhoto(
     height: photo.height,
     aspectRatio:
       photo.width && photo.height ? photo.width / photo.height : null,
-    dateTaken: facts?.captured_at ?? date,
+    dateTaken: taken ?? date,
     lastModified: date,
     fileSize: photo.bytes,
     originalUrl: photo.ready ? url : '',
@@ -38,17 +47,31 @@ export function presentPhoto(
         ? url + '?variant=thumbnail'
         : '/thumbnail-pending.svg'
       : null,
-    thumbnailHash: null,
+    thumbnailHash:
+      photo.ready && photo.thumbnail_ready
+        ? (photo.thumbnail_hash ?? null)
+        : null,
     tags: text?.tags ?? null,
     exif: facts
       ? {
           Rating: text?.rating ?? undefined,
-          Model: facts.camera ?? undefined,
+          Make: facts.camera_make ?? undefined,
+          Model:
+            facts.camera_model ??
+            (facts.camera_make ? undefined : (facts.camera ?? undefined)),
+          LensMake: facts.lens_make ?? undefined,
+          Orientation: facts.orientation ?? undefined,
+          DateTimeOriginal: taken ?? undefined,
+          ImageWidth: facts.width ?? undefined,
+          ImageHeight: facts.height ?? undefined,
           LensModel: facts.lens ?? undefined,
           ExposureTime: facts.exposure_seconds ?? undefined,
           FNumber: facts.aperture ?? undefined,
           ISO: facts.iso ?? undefined,
-          FocalLength: facts.focal_length_mm ?? undefined,
+          FocalLength:
+            facts.focal_length_mm == null
+              ? undefined
+              : String(facts.focal_length_mm) + ' mm',
           MeteringMode: undefined,
           WhiteBalance: undefined,
           WBShiftAB: undefined,
@@ -57,7 +80,8 @@ export function presentPhoto(
           SensingMethod: undefined,
           FocalPlaneXResolution: undefined,
           FocalPlaneYResolution: undefined,
-          FocalPlaneResolutionUnit: undefined,
+          WhiteBalanceBias: undefined,
+          FlashMeteringMode: undefined,
           GPSAltitude: undefined,
           GPSLatitude: facts.gps_latitude ?? undefined,
           GPSLongitude: facts.gps_longitude ?? undefined,

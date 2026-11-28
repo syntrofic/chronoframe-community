@@ -2,6 +2,7 @@
 import type { Driver, DriveStep } from 'driver.js'
 import { tourIds, type TourId } from '@chronoframe/gallery/shared/types/tours'
 const route = useRoute()
+const consolePaths = useConsolePaths()
 const { user } = useUserSession()
 const { records, ready, busy, revision, load, update } = useTours()
 const settings = useSettingsStore()
@@ -10,15 +11,13 @@ const { locale } = useI18n()
 let active: Driver | undefined
 let generation = 0
 const current = computed<TourId | undefined>(() => {
-  if (route.path === photoWallPath.value) return 'home'
-  if (route.path === '/dashboard') return 'dashboard'
-  const name = route.path
-    .replace('/dashboard/settings/', '')
-    .replace('/dashboard/', '')
-  return route.path.startsWith('/dashboard/') &&
-    tourIds.includes(name as TourId)
-    ? (name as TourId)
-    : undefined
+  const path = route.path.replace(/\/$/, '')
+  if (path === photoWallPath.value.replace(/\/$/, '')) return 'home'
+  const dashboard = consolePaths.path().replace(/\/$/, '')
+  if (path === dashboard) return 'dashboard'
+  if (!path.startsWith(dashboard + '/')) return
+  const name = path.slice(dashboard.length + 1).replace(/^settings\//, '')
+  return tourIds.includes(name as TourId) ? (name as TourId) : undefined
 })
 function stop() {
   active?.destroy()

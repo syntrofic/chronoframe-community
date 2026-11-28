@@ -68,11 +68,25 @@ const isCurrentStorageNonLocal = computed(() => {
   return Boolean(provider && provider.provider !== 'local')
 })
 
-const { photos: libraryPhotos } = usePhotos()
+const { photos: libraryPhotos, refresh: refreshPhotos } = usePhotos()
 const albums = ref<AlbumItem[]>([])
 const isLoadingAlbums = ref(false)
-const allPhotos = ref<Photo[]>([])
-const isLoadingPhotos = ref(false)
+const allPhotos = computed(() =>
+  consolePaths.scoped
+    ? libraryPhotos.value.filter(
+        (photo: ConsolePhoto) =>
+          !['failed', 'deleting'].includes(photo.community?.imageState || ''),
+      )
+    : libraryPhotos.value,
+)
+const albumRows = computed(() => {
+  const byId = new Map(allPhotos.value.map((photo) => [photo.id, photo]))
+  return albums.value.map((album) => ({
+    ...album,
+    photoCount: album.photoIds?.length ?? 0,
+    coverPhoto: byId.get(album.coverPhotoId || album.photoIds?.[0] || ''),
+  }))
+})
 
 const isAlbumSlideoverOpen = ref(false)
 const isDeleteConfirmOpen = ref(false)
@@ -161,22 +175,7 @@ const loadAlbums = async () => {
   isLoadingAlbums.value = true
   try {
     const response = await consoleApi('/api/albums')
-    albums.value = (response as any[]).map((album) => ({
-      ...album,
-      photoCount: album.photoIds?.length || 0,
-    }))
-
-    for (const album of albums.value) {
-      const displayCoverPhotoId = album.coverPhotoId || album.photoIds?.[0]
-      if (displayCoverPhotoId && allPhotos.value.length > 0) {
-        const coverPhoto = allPhotos.value.find(
-          (p) => p.id === displayCoverPhotoId,
-        )
-        if (coverPhoto) {
-          album.coverPhoto = coverPhoto
-        }
-      }
-    }
+    albums.value = response as AlbumItem[]
   } catch (error) {
     console.error('Failed to load albums:', error)
     useToast().add({
@@ -185,22 +184,6 @@ const loadAlbums = async () => {
     })
   } finally {
     isLoadingAlbums.value = false
-  }
-}
-
-const loadPhotos = async () => {
-  isLoadingPhotos.value = true
-  try {
-    allPhotos.value = consolePaths.scoped
-      ? libraryPhotos.value.filter(
-          (photo: ConsolePhoto) =>
-            !['failed', 'deleting'].includes(photo.community?.imageState || ''),
-        )
-      : libraryPhotos.value
-  } catch (error) {
-    console.error('Failed to load photos:', error)
-  } finally {
-    isLoadingPhotos.value = false
   }
 }
 
@@ -555,9 +538,13 @@ const selectedPhotosOverflowCount = computed(() => {
   )
 })
 
-onMounted(async () => {
-  await Promise.all([loadPhotos(), loadAlbums()])
-})
+onMounted(loadAlbums)
+if (consolePaths.scoped) {
+  useLibraryRefresh(
+    () => Promise.all([refreshPhotos(), loadAlbums()]),
+    () => !isReorderingAlbums.value && !isLoadingAlbums.value,
+  )
+}
 
 const dayjs = useDayjs()
 
@@ -639,7 +626,7 @@ const columns = computed<any[]>(() => [
           class="bg-white dark:bg-neutral-900 rounded-lg border border-gray-200 dark:border-neutral-800"
         >
           <ConsoleMediaTable
-            :data="albums"
+            :data="albumRows"
             :columns="columns"
           >
             <template #coverPhoto-cell="{ row }">

@@ -198,7 +198,8 @@ async fn review_text(db: &SqlitePool, edit: &EditClaim) -> Result<String> {
             let mut facts: SourceFacts = serde_json::from_str(&raw)?;
             facts.prepare_display();
             value["photo_metadata"] = json!({
-                "camera":facts.camera, "lens":facts.lens, "captured_at":facts.captured_at
+                "camera":facts.camera, "camera_make":facts.camera_make, "camera_model":facts.camera_model,
+                "lens_make":facts.lens_make, "lens":facts.lens, "captured_at":facts.captured_at
             });
         }
     }

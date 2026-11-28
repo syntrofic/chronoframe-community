@@ -8,6 +8,8 @@ license = "AGPL-3.0-only"
 anyhow = "1"
 axum = "0.8"
 futures-util = "0.3"
+image = { version = "0.25", default-features = false, features = ["webp"] }
+thumbhash = "0.1"
 imagesize = "0.14"
 kamadak-exif = "0.6"
 openidconnect = { version = "4.0.1", default-features = false, features = ["reqwest", "rustls-tls"] }

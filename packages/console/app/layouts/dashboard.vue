@@ -159,6 +159,7 @@ const handleLogout = async () => {
   await navigateTo(gallery.scoped ? '/' : galleryHome.value)
 }
 
+const { update: resetTours } = useTours()
 const accountMenuItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
@@ -173,6 +174,18 @@ const accountMenuItems = computed<DropdownMenuItem[][]>(() => [
       icon: 'tabler:photo',
       to: galleryHome.value,
     },
+    ...(gallery.scoped
+      ? [
+          {
+            label: $t('tours.reset'),
+            icon: 'tabler:route',
+            onSelect: () =>
+              resetTours(undefined, 'pending', {
+                redirectTo: consolePaths.path(),
+              }),
+          },
+        ]
+      : []),
   ],
   [
     {

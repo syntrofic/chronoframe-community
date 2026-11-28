@@ -23,7 +23,7 @@ export function usePhotoFilters() {
 
   // 使用全局筛选状态
   const activeFilters = useState<FilterOptions>(
-    `photo-filters:${useEntryContext().value?.scope ?? 'self-hosted'}`,
+    `photo-filters:${useGalleryPaths().stateScope}`,
     () => ({
       tags: [],
       cameras: [],
@@ -53,8 +53,10 @@ export function usePhotoFilters() {
       }
 
       // 相机统计 (从 EXIF 获取)
-      if (photo.exif?.Make && photo.exif?.Model) {
-        const camera = `${photo.exif.Make} ${photo.exif.Model}`
+      const camera = [photo.exif?.Make, photo.exif?.Model]
+        .filter(Boolean)
+        .join(' ')
+      if (camera) {
         stats.cameras.set(camera, (stats.cameras.get(camera) || 0) + 1)
       }
 
@@ -161,10 +163,9 @@ export function usePhotoFilters() {
 
       // 相机筛选
       if (activeFilters.value.cameras.length > 0) {
-        const photoCamera =
-          photo.exif?.Make && photo.exif?.Model
-            ? `${photo.exif.Make} ${photo.exif.Model}`
-            : null
+        const photoCamera = [photo.exif?.Make, photo.exif?.Model]
+          .filter(Boolean)
+          .join(' ')
         if (
           !photoCamera ||
           !activeFilters.value.cameras.includes(photoCamera)

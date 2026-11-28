@@ -39,3 +39,58 @@ test('community photo cards preserve landscape and portrait ratios with separate
     '/thumbnail-pending.svg',
   )
 })
+
+test('old and new camera metadata and EXIF wall-clock dates survive presentation', () => {
+  const source: NonNullable<Photo['source']> = {
+    bytes: 12000,
+    width: 960,
+    height: 630,
+    captured_at: '2025:10:09 16:30:00',
+    camera: 'Nikon Z 6',
+    lens: '40mm',
+    exposure_seconds: null,
+    aperture: null,
+    iso: 200,
+    focal_length_mm: 40,
+    gps_latitude: null,
+    gps_longitude: null,
+  }
+  const legacy = presentPhoto({ ...photo, source }, '/alice/api/gallery/photos')
+  assert.equal(legacy.exif?.Model, 'Nikon Z 6')
+  assert.equal(legacy.exif?.DateTimeOriginal, '2025-10-09T16:30:00')
+  assert.equal(legacy.dateTaken, legacy.exif?.DateTimeOriginal)
+  assert.equal(legacy.exif?.FocalLength, '40 mm')
+  const current = presentPhoto(
+    {
+      ...photo,
+      source: {
+        ...source,
+        captured_at: null,
+        camera_make: 'Nikon',
+        camera_model: 'Z 6',
+      },
+    },
+    '/alice/api/gallery/photos',
+  )
+  assert.equal(current.exif?.Make, 'Nikon')
+  assert.equal(current.exif?.Model, 'Z 6')
+  assert.equal(current.exif?.DateTimeOriginal, undefined)
+  assert.equal(current.dateTaken, current.lastModified)
+})
+
+test('only approved ready thumbnails carry a color placeholder', () => {
+  const withHash = { ...photo, thumbnail_hash: '1234567890' }
+  const base = '/alice/api/gallery/photos'
+  assert.equal(
+    presentPhoto(withHash, base).thumbnailHash,
+    withHash.thumbnail_hash,
+  )
+  assert.equal(
+    presentPhoto({ ...withHash, ready: false }, base).thumbnailHash,
+    null,
+  )
+  assert.equal(
+    presentPhoto({ ...withHash, thumbnail_ready: false }, base).thumbnailHash,
+    null,
+  )
+})

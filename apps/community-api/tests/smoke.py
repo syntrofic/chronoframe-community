@@ -149,6 +149,12 @@ def run():
             assert bob.call("GET", "/api/auth/session", 200)[1]["username"] == "bob"
             assert guest.call("GET", f"/api/legacy/{alice_session['id']}", 200)[1]["username"] == "alice"
             guest.call("GET", "/alice/api/quota", 401)
+            guest.call("GET", "/alice/api/tours", 401)
+            bob.call("GET", "/alice/api/tours", 404)
+            assert alice.call("GET", "/alice/api/tours", 200)[1]["home"] == "pending"
+            assert alice.call("PUT", "/alice/api/tours", 200, payload={"action":"set","id":"home","status":"skipped"})[1]["home"] == "skipped"
+            assert bob.call("GET", "/bob/api/tours", 200)[1]["home"] == "pending"
+            assert alice.call("PUT", "/alice/api/tours", 200, payload={"action":"reset"})[1]["home"] == "pending"
             assert alice.call("GET", "/Alice/api/quota", 200)[1] == {"used": 0, "limit": 2666}
             bob.call("GET", "/alice/api/library", 404)
             bob.call("POST", "/alice/api/albums", 404, payload={"title": "wrong account"})
@@ -283,6 +289,15 @@ def run():
             def thumbnail_ready():
                 return next(p["thumbnail_ready"] for p in alice.call("GET", "/alice/api/library", 200)[1]["items"] if p["id"] == first)
             wait_for(thumbnail_ready)
+            def thumbnail_hash():
+                photo = next(p for p in alice.call("GET", "/alice/api/library", 200)[1]["items"] if p["id"] == first)
+                return photo.get("thumbnail_hash")
+            hash_before = bytes.fromhex(wait_for(thumbnail_hash))
+            assert len(hash_before) >= 5
+            # A previously generated thumbnail can acquire the hash without a new conversion.
+            with sqlite3.connect(db) as conn:
+                conn.execute("DELETE FROM thumbnail_hashes WHERE photo_id=?", (first,))
+            assert bytes.fromhex(wait_for(thumbnail_hash)) == hash_before
             thumb_url = f"/alice/api/gallery/photos/{first}?variant=thumbnail"
             thumb = guest.call("GET", thumb_url, 200)[1]
             assert thumb[:4] == b"RIFF" and thumb[8:12] == b"WEBP" and b"VP8 " in thumb[:64]

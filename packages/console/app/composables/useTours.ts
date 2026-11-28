@@ -6,14 +6,15 @@ import {
 } from '@chronoframe/gallery/shared/types/tours'
 export function useTours() {
   const consoleApi = useConsoleApi()
+  const scope = useGalleryPaths().stateScope
   const records = useState<TourRecords>(
-    'tour-records',
+    `tour-records:${scope}`,
     () =>
       Object.fromEntries(tourIds.map((id) => [id, 'pending'])) as TourRecords,
   )
-  const ready = useState('tour-ready', () => false)
-  const busy = useState('tour-busy', () => false)
-  const revision = useState('tour-revision', () => 0)
+  const ready = useState(`tour-ready:${scope}`, () => false)
+  const busy = useState(`tour-busy:${scope}`, () => false)
+  const revision = useState(`tour-revision:${scope}`, () => 0)
   const toast = useToast()
   async function load() {
     ready.value = false

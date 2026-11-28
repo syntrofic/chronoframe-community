@@ -6,12 +6,15 @@ type MapSetupNoticeState = {
 export function useMapSetupNotice() {
   const route = useRoute()
   const { user } = useUserSession()
+  const gallery = useGalleryPaths()
   const state = useState<MapSetupNoticeState>('map-setup-notice', () => ({
     open: false,
     dismissedPath: '',
   }))
 
-  const isAdmin = computed(() => Boolean(user.value?.isAdmin))
+  const isAdmin = computed(
+    () => !gallery.scoped && Boolean(user.value?.isAdmin),
+  )
 
   const isOpen = computed({
     get: () => state.value.open,

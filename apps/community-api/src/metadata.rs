@@ -10,6 +10,9 @@ pub struct SourceFacts {
     pub orientation: Option<u32>,
     pub captured_at: Option<String>,
     pub camera: Option<String>,
+    pub camera_make: Option<String>,
+    pub camera_model: Option<String>,
+    pub lens_make: Option<String>,
     pub lens: Option<String>,
     pub exposure_seconds: Option<f64>,
     pub aperture: Option<f64>,
@@ -78,9 +81,16 @@ fn coordinate(
 
 impl SourceFacts {
     pub fn prepare_display(&mut self) {
-        for value in [&mut self.camera, &mut self.lens, &mut self.captured_at]
-            .into_iter()
-            .flatten()
+        for value in [
+            &mut self.camera,
+            &mut self.camera_make,
+            &mut self.camera_model,
+            &mut self.lens_make,
+            &mut self.lens,
+            &mut self.captured_at,
+        ]
+        .into_iter()
+        .flatten()
         {
             value.truncate(
                 value
@@ -119,7 +129,10 @@ pub fn extract(bytes: &[u8]) -> SourceFacts {
         .or_else(|| integer(Tag::PixelYDimension).map(|value| value as usize));
     result.orientation = integer(Tag::Orientation).filter(|value| (1..=8).contains(value));
     result.captured_at = text(&exif, Tag::DateTimeOriginal);
-    result.camera = match (text(&exif, Tag::Make), text(&exif, Tag::Model)) {
+    result.camera_make = text(&exif, Tag::Make);
+    result.camera_model = text(&exif, Tag::Model);
+    result.lens_make = text(&exif, Tag::LensMake);
+    result.camera = match (result.camera_make.clone(), result.camera_model.clone()) {
         (Some(make), Some(model)) if !model.starts_with(&make) => Some(format!("{make} {model}")),
         (_, Some(model)) => Some(model),
         (make, None) => make,

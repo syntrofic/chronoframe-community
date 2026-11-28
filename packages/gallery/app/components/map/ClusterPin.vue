@@ -21,6 +21,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
+const gallery = useGalleryPaths()
 const dayjs = useDayjs()
 const locationLabel = useLocationLabel()
 
@@ -171,7 +172,7 @@ const sizeDelta = computed(() => {
                     >
                       <NuxtLink
                         class="block w-full h-full"
-                        :to="`/${photo.id}`"
+                        :to="gallery.photo(photo.id)"
                         target="_blank"
                         rel="noopener"
                       >

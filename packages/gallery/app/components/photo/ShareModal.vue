@@ -270,7 +270,7 @@ const downloadOgImage = async () => {
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `${props.photo.title || 'photo'}-og.png`
+    link.download = `${props.photo.title || 'photo'}-og.${blob.type === 'image/webp' ? 'webp' : 'png'}`
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)

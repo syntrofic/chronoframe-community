@@ -27,6 +27,7 @@ pnpm exec nuxt dev apps/community-web
 | `/{user}/` | 个人图库 |
 | `/{user}/photos/{photo}` | 照片预览 |
 | `/{user}/albums/` | 个人相册列表 |
+| `/{user}/globe` | 拍摄地图，精确坐标仅对本人可见 |
 | `/{user}/albums/{album}` | 单个相册，按分享与审核状态判定访问权限 |
 | `/{user}/manage/` | 上游后台总览，显示本人照片、最近动态和配额 |
 | `/{user}/manage/photos` | 照片表格、上传抽屉、文字编辑和审核状态 |
@@ -35,6 +36,8 @@ pnpm exec nuxt dev apps/community-web
 | `/{user}/api/**` | 个人图库与管理 API，`/console/**` 适配上游后台页面 |
 | `/api/auth/**` | 站点级登录、回调、会话和退出 |
 | `/u/{accountId}/…` | 旧分享链接跳转到用户名路径 |
+
+个人空间支持上游的照片筛选、排序、分享和分步引导。站点可以通过 Nuxt 环境变量 `NUXT_PUBLIC_GALLERY_MAP_STYLE` 指定自部署的 MapLibre 样式 URL。相册后台会在审核完成后自动更新名称、说明和封面。已通过审核的缩略图会在后台生成 ThumbHash，用于图片加载前的色彩占位。
 
 ### Casdoor
 

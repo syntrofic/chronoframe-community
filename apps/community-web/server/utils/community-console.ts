@@ -129,6 +129,12 @@ export async function communityConsole(
     return photos
   }
 
+  if (path === 'system/tours') {
+    if (method === 'GET') return send('/tours')
+    if (method === 'PUT')
+      return send('/tours', { method, body: await readBody(event) })
+    throw createError({ statusCode: 405 })
+  }
   if (method === 'GET') {
     if (path === 'library/version') return send('/library/version')
     if (path === 'queue/recent') {

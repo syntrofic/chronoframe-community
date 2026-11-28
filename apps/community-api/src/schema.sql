@@ -112,6 +112,16 @@ CREATE TABLE IF NOT EXISTS thumbnails (
     lease TEXT,
     next_at INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS account_tours (
+    owner TEXT NOT NULL REFERENCES accounts(id),
+    tour TEXT NOT NULL CHECK(tour IN ('home','dashboard','photos','albums')),
+    status TEXT NOT NULL CHECK(status IN ('pending','completed','skipped')),
+    PRIMARY KEY(owner,tour)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS thumbnail_hashes (
+    photo_id TEXT PRIMARY KEY REFERENCES thumbnails(photo_id) ON DELETE CASCADE,
+    hash BLOB NOT NULL
+) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS thumbnails_due ON thumbnails(state,next_at);
 CREATE TABLE IF NOT EXISTS album_paths (
     owner TEXT NOT NULL REFERENCES accounts(id),
@@ -156,5 +166,19 @@ END;
 CREATE TRIGGER IF NOT EXISTS library_thumb_changed AFTER UPDATE OF state ON thumbnails
 WHEN NEW.state='ready' AND OLD.state!='ready' BEGIN
     INSERT INTO library_versions(owner,revision) VALUES ((SELECT owner FROM uploads WHERE id=NEW.photo_id),1)
+        ON CONFLICT(owner) DO UPDATE SET revision=revision+1;
+END;
+CREATE TRIGGER IF NOT EXISTS library_album_draft AFTER INSERT ON edits
+WHEN NEW.target_type='album' BEGIN
+    INSERT INTO library_versions(owner,revision) SELECT owner,1 FROM albums WHERE id=NEW.target_id
+        ON CONFLICT(owner) DO UPDATE SET revision=revision+1;
+END;
+CREATE TRIGGER IF NOT EXISTS library_album_review AFTER UPDATE OF state ON edits
+WHEN NEW.target_type='album' AND NEW.state IS NOT OLD.state BEGIN
+    INSERT INTO library_versions(owner,revision) SELECT owner,1 FROM albums WHERE id=NEW.target_id
+        ON CONFLICT(owner) DO UPDATE SET revision=revision+1;
+END;
+CREATE TRIGGER IF NOT EXISTS library_album_deleted AFTER DELETE ON albums BEGIN
+    INSERT INTO library_versions(owner,revision) VALUES(OLD.owner,1)
         ON CONFLICT(owner) DO UPDATE SET revision=revision+1;
 END;

@@ -81,7 +81,7 @@ const shuffleOption: SortOption = {
 export function usePhotoSort() {
   const { photos } = usePhotos()
   const currentSort = useState<string>(
-    `photo-sort:${useEntryContext().value?.scope ?? 'self-hosted'}`,
+    `photo-sort:${useGalleryPaths().stateScope}`,
     () => 'dateTaken-desc',
   )
 

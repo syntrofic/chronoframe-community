@@ -276,7 +276,7 @@ const formatedExifData = computed<Record<string, KVData[]>>(() => {
     {
       title: $t('exif.sections.deviceInfomation'),
       items: [
-        props.exifData?.Make && props.exifData?.Model
+        props.exifData?.Make || props.exifData?.Model
           ? {
               label: $t('exif.camera'),
               value: formatCameraInfo(

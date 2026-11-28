@@ -31,6 +31,7 @@ export interface Photo {
   created_at: number
   ready: boolean
   thumbnail_ready: boolean
+  thumbnail_hash?: string | null
   bytes: number | null
   width: number | null
   height: number | null
@@ -41,8 +42,12 @@ export interface Photo {
     bytes: number | null
     width: number | null
     height: number | null
+    orientation?: number | null
     captured_at: string | null
     camera: string | null
+    camera_make?: string | null
+    camera_model?: string | null
+    lens_make?: string | null
     lens: string | null
     exposure_seconds: number | null
     aperture: number | null

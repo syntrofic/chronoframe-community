@@ -33,6 +33,7 @@ pub struct App {
 pub fn router(app: Arc<App>) -> Router {
     let account = Router::new()
         .route("/quota", get(quota))
+        .route("/tours", get(crate::tours::list).put(crate::tours::update))
         .route("/photos", get(photos))
         .route("/library", get(catalog::library))
         .route("/library/version", get(catalog::library_version))

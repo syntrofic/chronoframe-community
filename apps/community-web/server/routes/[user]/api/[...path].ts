@@ -9,6 +9,7 @@ import {
 } from 'h3'
 import { useRuntimeConfig } from 'nitropack/runtime'
 import { communityConsole } from '../../../utils/community-console'
+import { communitySettings } from '../../../../utils/settings'
 import type { Album, Photo } from '../../../../composables/useGallery'
 import {
   type AccountGallery,
@@ -23,7 +24,8 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404 })
 
   const base = '/' + encodeURIComponent(user) + '/api'
-  const origin = useRuntimeConfig(event).communityApiOrigin
+  const config = useRuntimeConfig(event)
+  const origin = config.communityApiOrigin
   const original = getRequestURL(event)
   setResponseHeader(event, 'cache-control', 'private, no-store')
   setResponseHeader(event, 'referrer-policy', 'no-referrer')
@@ -34,12 +36,7 @@ export default defineEventHandler(async (event) => {
   if (path.startsWith('presentation/')) {
     if (event.method !== 'GET') throw createError({ statusCode: 405 })
     if (path === 'presentation/system/settings/all') {
-      return {
-        data: {
-          app: { title: user, homeView: 'photos', reactionsEnabled: false },
-          map: { provider: 'maplibre' },
-        },
-      }
+      return { data: communitySettings(user, config.public.gallery.mapStyle) }
     }
     const { cookie, authorization } = getRequestHeaders(event)
     const headers: Record<string, string> = {}
@@ -83,12 +80,15 @@ export default defineEventHandler(async (event) => {
       }>(new URL(base + '/gallery/albums/' + albumId, origin).toString(), {
         headers,
       })
+      const photos = result.photos.filter((photo) => photo.ready)
       return {
         ...presentAlbum(result.album),
+        coverPhotoId: photos[0]?.id ?? null,
+        photoIds: photos.map((photo) => photo.id),
         pendingReview: result.pending,
-        photos: result.photos
-          .filter((photo) => photo.ready)
-          .map((photo) => presentPhoto(photo, base + '/gallery/photos')),
+        photos: photos.map((photo) =>
+          presentPhoto(photo, base + '/gallery/photos'),
+        ),
       }
     }
     throw createError({ statusCode: 404 })
