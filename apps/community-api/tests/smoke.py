@@ -145,8 +145,45 @@ def run():
             guest.call("POST", "/internal/review/claims", 401)
             reviewer.call("POST", "/internal/review/claims", 204)
             alice_session = alice.call("GET", "/api/auth/session", 200)[1]
-            assert alice_session["username"] == "alice"
+            assert alice_session["username"] == "alice" and not alice_session["initialized"]
             assert bob.call("GET", "/api/auth/session", 200)[1]["username"] == "bob"
+            guest.call("GET", f"/api/legacy/{alice_session['id']}", 404)
+            alice.call("GET", "/alice/api/tours", 403)
+            for client, username, title in ((alice, "alice", "Alice 公益影像"), (bob, "bob", "Bob Gallery")):
+                result = client.call("POST", "/api/onboarding", 202, payload={
+                    "username": username,
+                    "displayName": title,
+                    "author": username,
+                    "slogan": "记录公共记忆",
+                    "homeView": "photos",
+                    "theme": "system",
+                })[1]
+                assert result["initialized"] and result["username"] == username
+                client.call("POST", "/api/onboarding", 409, payload={
+                    "username": username,
+                    "displayName": title,
+                })
+            assert alice.call("GET", "/api/auth/session", 200)[1]["initialized"]
+            profile_prefix = "/internal/review/profiles/claims"
+            profile_claims = []
+            for _ in range(2):
+                claim = reviewer.call("POST", profile_prefix, 200)[1]
+                profile_claims.append(claim)
+                assert claim["type"] == "profile" and claim["content"]["slogan"] == "记录公共记忆"
+                reviewer.call("POST", f"{profile_prefix}/{claim['id']}/{claim['lease']}/result", 204,
+                              payload={"decision": "approved"})
+            reviewer.call("POST", profile_prefix, 204)
+            assert guest.call("GET", "/alice/api/gallery/profile", 200)[1]["profile"]["displayName"] == "Alice 公益影像"
+            alice.call("PUT", "/alice/api/profile", 202, payload={
+                "displayName": "Alice 公益影像",
+                "author": "alice",
+                "slogan": "记录公共记忆",
+                "homeView": "albums",
+                "theme": "dark",
+            })
+            reviewer.call("POST", profile_prefix, 204)
+            public_profile = guest.call("GET", "/alice/api/gallery/profile", 200)[1]["profile"]
+            assert public_profile["homeView"] == "albums" and public_profile["theme"] == "dark"
             assert guest.call("GET", f"/api/legacy/{alice_session['id']}", 200)[1]["username"] == "alice"
             guest.call("GET", "/alice/api/quota", 401)
             guest.call("GET", "/alice/api/tours", 401)

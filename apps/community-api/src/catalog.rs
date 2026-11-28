@@ -5,7 +5,7 @@ use crate::{
     auth,
     edits::{self, AlbumDraft, Projection, Text, View},
     metadata::SourceFacts,
-    store,
+    profile, store,
 };
 use axum::{
     Json,
@@ -268,6 +268,7 @@ pub async fn user_albums(
     Path(user): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
+    require_public_gallery(&app.db, &user).await?;
     let own = is_owner(&app, &headers, &user).await?;
     Ok(Json(
         json!({"items":albums_for(&app.db, &user, own, false).await?, "own":own}),
@@ -279,6 +280,14 @@ async fn is_owner(app: &App, headers: &HeaderMap, user: &str) -> Result<bool> {
         Ok(viewer) => Ok(viewer == user),
         Err(error) if error.0 == StatusCode::UNAUTHORIZED => Ok(false),
         Err(error) => Err(error),
+    }
+}
+
+async fn require_public_gallery(db: &SqlitePool, owner: &str) -> Result<()> {
+    if profile::is_initialized(db, owner).await? {
+        Ok(())
+    } else {
+        Err(GALLERY_MISSING)
     }
 }
 
@@ -484,6 +493,7 @@ pub async fn album(
             .await?
             .ok_or(GALLERY_MISSING)?
     };
+    require_public_gallery(&app.db, &user).await?;
     let own = is_owner(&app, &headers, &user).await?;
     let row: AlbumRow = sqlx::query_as(&format!(
         "SELECT a.id,a.withdrawal,a.created_at,{} FROM albums a {}
@@ -548,6 +558,7 @@ pub async fn resolve_album(
     let owner = store::account_id(&app.db, &user)
         .await?
         .ok_or(ALBUM_MISSING)?;
+    require_public_gallery(&app.db, &owner).await?;
     let own = is_owner(&app, &headers, &owner).await?;
     let found: Option<(String, String)> = sqlx::query_as(
         "SELECT a.id,coalesce(json_extract(current.body,'$.slug'),a.id) FROM albums a
@@ -566,6 +577,7 @@ pub async fn legacy_name(
     State(app): State<Arc<App>>,
     Path(owner): Path<String>,
 ) -> Result<Json<Value>> {
+    require_public_gallery(&app.db, &owner).await?;
     let username = store::account_name(&app.db, &owner)
         .await?
         .ok_or(GALLERY_MISSING)?;
@@ -581,6 +593,7 @@ pub async fn gallery(
     let owner = store::account_id(&app.db, &username)
         .await?
         .ok_or(GALLERY_MISSING)?;
+    require_public_gallery(&app.db, &owner).await?;
     let own = is_owner(&app, &headers, &owner).await?;
     let rows: Vec<PhotoRow> = sqlx::query_as(&format!(
         "{PHOTO_QUERY} {} {PHOTO_FROM} {} WHERE u.owner=? AND u.state='approved'
@@ -605,8 +618,11 @@ pub async fn gallery(
         }
         album.text.draft = None;
     }
+    let gallery_profile = profile::public_profile(&app.db, &owner, &username)
+        .await?
+        .ok_or(GALLERY_MISSING)?;
     Ok(Json(
-        json!({"username":username,"own":own,"photos":photos,"albums":albums}),
+        json!({"username":username,"own":own,"profile":gallery_profile,"photos":photos,"albums":albums}),
     ))
 }
 
@@ -619,6 +635,7 @@ pub async fn gallery_image(
     let owner = store::account_id(&app.db, &user)
         .await?
         .ok_or(GALLERY_MISSING)?;
+    require_public_gallery(&app.db, &owner).await?;
     let own = is_owner(&app, &headers, &owner).await?;
     let object: Option<(Option<String>, Option<i64>)> = sqlx::query_as(&format!(
         "SELECT {} FROM uploads u
@@ -635,6 +652,14 @@ pub async fn album_image(
     Query(query): Query<crate::api::MediaQuery>,
     Path((user, id, photo)): Path<(String, String, String)>,
 ) -> Result<Response> {
+    let user = if store::valid_uuid(&user) {
+        user
+    } else {
+        store::account_id(&app.db, &user)
+            .await?
+            .ok_or(GALLERY_MISSING)?
+    };
+    require_public_gallery(&app.db, &user).await?;
     let own = is_owner(&app, &headers, &user).await?;
     let object: Option<(Option<String>, Option<i64>)> = sqlx::query_as(&format!(
         "SELECT {} FROM albums a {} JOIN json_each(json_extract(approved.body,'$.photo_ids')) x
@@ -654,7 +679,7 @@ pub struct EditClaim {
     pub target_id: String,
     pub body: String,
     pub lease: String,
-    expires_at: i64,
+    pub expires_at: i64,
 }
 
 pub async fn claim_edit(

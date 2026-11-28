@@ -137,6 +137,11 @@ const navItems = computed<NavigationMenuItem[][]>(() =>
             to: consolePaths.path('/queue'),
           },
           {
+            label: $t('title.generalSettings'),
+            icon: 'tabler:settings-2',
+            to: consolePaths.path('/settings/general'),
+          },
+          {
             label: $t('dashboard.nav.viewGallery'),
             icon: 'tabler:photo',
             to: galleryHome.value,

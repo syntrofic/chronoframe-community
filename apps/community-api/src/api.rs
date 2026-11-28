@@ -1,6 +1,7 @@
 use crate::{
     auth, catalog,
     images::ImageService,
+    profile,
     store::{self, MAX_INPUT_BYTES, PHOTO_LIMIT, Photo, RESERVED, REVIEW_SECONDS, Reserve},
 };
 use axum::{
@@ -35,6 +36,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/quota", get(quota))
         .route("/tours", get(crate::tours::list).put(crate::tours::update))
         .route("/photos", get(photos))
+        .route("/profile", get(profile::read).put(profile::update))
         .route("/library", get(catalog::library))
         .route("/library/version", get(catalog::library_version))
         .route("/library/recent", get(catalog::recent))
@@ -55,6 +57,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/auth/callback", get(auth::callback))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/session", get(auth::session))
+        .route(
+            "/onboarding",
+            get(profile::read_initialization).post(profile::initialize),
+        )
         .route("/legacy/{owner}", get(catalog::legacy_name))
         .route("/u/{user}/albums", get(catalog::user_albums))
         .route("/u/{user}/albums/{album}", get(catalog::album))
@@ -68,6 +74,7 @@ pub fn router(app: Arc<App>) -> Router {
             require_route_owner,
         ))
         .route("/gallery", get(catalog::gallery))
+        .route("/gallery/profile", get(profile::public))
         .route("/gallery/albums/{album}", get(catalog::album))
         .route(
             "/gallery/albums/resolve/{segment}",
@@ -79,7 +86,12 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/claims/{id}/{lease}/content", get(review_content))
         .route("/claims/{id}/{lease}/result", post(review_result))
         .route("/edits/claims", post(catalog::claim))
-        .route("/edits/claims/{id}/{lease}/result", post(catalog::review));
+        .route("/edits/claims/{id}/{lease}/result", post(catalog::review))
+        .route("/profiles/claims", post(profile::claim))
+        .route(
+            "/profiles/claims/{id}/{lease}/result",
+            post(profile::review),
+        );
     Router::new()
         .nest("/api", gallery.clone())
         .nest("/community-api", gallery)
@@ -110,6 +122,7 @@ async fn require_route_owner(
     if store::account_name(&app.db, &owner).await?.as_deref() != Some(username.as_str()) {
         return Err(MISSING_GALLERY);
     }
+    profile::require_initialized(&app.db, &owner).await?;
     Ok(next.run(request).await)
 }
 

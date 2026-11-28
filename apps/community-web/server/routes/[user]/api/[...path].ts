@@ -10,7 +10,11 @@ import {
 import { useRuntimeConfig } from 'nitropack/runtime'
 import { communityConsole } from '../../../utils/community-console'
 import { communitySettings } from '../../../../utils/settings'
-import type { Album, Photo } from '../../../../composables/useGallery'
+import type {
+  Album,
+  GalleryProfile,
+  Photo,
+} from '../../../../composables/useGallery'
 import {
   type AccountGallery,
   presentAlbum,
@@ -36,7 +40,16 @@ export default defineEventHandler(async (event) => {
   if (path.startsWith('presentation/')) {
     if (event.method !== 'GET') throw createError({ statusCode: 405 })
     if (path === 'presentation/system/settings/all') {
-      return { data: communitySettings(user, config.public.gallery.mapStyle) }
+      const result = await $fetch<{ profile: GalleryProfile }>(
+        new URL(base + '/gallery/profile', origin).toString(),
+      )
+      return {
+        data: communitySettings(
+          user,
+          config.public.gallery.mapStyle,
+          result.profile,
+        ),
+      }
     }
     const { cookie, authorization } = getRequestHeaders(event)
     const headers: Record<string, string> = {}

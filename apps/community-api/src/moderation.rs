@@ -182,10 +182,20 @@ fn retry_after(response: &Response) -> i64 {
 
 async fn review_text(db: &SqlitePool, edit: &EditClaim) -> Result<String> {
     let draft: Value = serde_json::from_str(&edit.body)?;
-    let mut value = json!({"title":draft["title"],"description":draft["description"]});
-    for field in ["tags", "rating", "slug"] {
-        if let Some(content) = draft.get(field) {
-            value[field] = content.clone();
+    let mut value = if edit.target_type == "profile" {
+        json!({
+            "display_name":draft["displayName"],
+            "author":draft["author"],
+            "slogan":draft["slogan"],
+        })
+    } else {
+        json!({"title":draft["title"],"description":draft["description"]})
+    };
+    if edit.target_type != "profile" {
+        for field in ["tags", "rating", "slug"] {
+            if let Some(content) = draft.get(field) {
+                value[field] = content.clone();
+            }
         }
     }
     if edit.target_type == "photo" {
@@ -262,10 +272,14 @@ async fn release(
     blocked: Option<&str>,
 ) -> Result<()> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let sql = match job.kind() {
-        Kind::Image => "UPDATE uploads SET review_lease=NULL,review_until=unixepoch()+?,
+    let sql = match job {
+        Job::Image(_) => "UPDATE uploads SET review_lease=NULL,review_until=unixepoch()+?,
             review_reason=coalesce(?,review_reason) WHERE id=? AND review_lease=? AND state='pending_review'",
-        Kind::Edit => "UPDATE edits SET review_lease=NULL,review_until=unixepoch()+?,
+        Job::Edit(edit) if edit.target_type == "profile" => {
+            "UPDATE profile_revisions SET review_lease=NULL,review_until=unixepoch()+?,
+            reason=coalesce(?,reason) WHERE id=? AND review_lease=? AND state='pending'"
+        }
+        Job::Edit(_) => "UPDATE edits SET review_lease=NULL,review_until=unixepoch()+?,
             reason=coalesce(?,reason) WHERE id=? AND review_lease=? AND state='pending'",
     };
     let saved = sqlx::query(sql)
@@ -289,7 +303,15 @@ async fn release(
 async fn claim(db: &SqlitePool, kind: Kind) -> api::Result<Option<Job>> {
     match kind {
         Kind::Image => Ok(api::claim_image(db, true, true).await?.map(Job::Image)),
-        Kind::Edit => Ok(catalog::claim_edit(db, true, true).await?.map(Job::Edit)),
+        Kind::Edit => {
+            if let Some(edit) = catalog::claim_edit(db, true, true).await? {
+                Ok(Some(Job::Edit(edit)))
+            } else {
+                Ok(crate::profile::claim_profile(db, true, true)
+                    .await?
+                    .map(Job::Edit))
+            }
+        }
     }
 }
 
@@ -319,9 +341,12 @@ async fn step(
             let reason =
                 matches!(decision, Decision::Rejected).then(|| "内容审核未通过。".to_owned());
             let result = ReviewResult { decision, reason };
-            let completed = match job.kind() {
-                Kind::Image => api::complete_image(db, job.id(), job.lease(), &result).await,
-                Kind::Edit => catalog::complete_edit(db, job.id(), job.lease(), &result).await,
+            let completed = match job {
+                Job::Image(_) => api::complete_image(db, job.id(), job.lease(), &result).await,
+                Job::Edit(edit) if edit.target_type == "profile" => {
+                    crate::profile::complete_profile(db, job.id(), job.lease(), &result).await
+                }
+                Job::Edit(_) => catalog::complete_edit(db, job.id(), job.lease(), &result).await,
             };
             if let Err(error) = completed
                 && error.0 != StatusCode::CONFLICT

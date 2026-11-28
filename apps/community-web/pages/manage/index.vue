@@ -2,7 +2,9 @@
 const { state } = useUserSession()
 await navigateTo(
   state.value?.username
-    ? '/' + encodeURIComponent(state.value.username) + '/manage/'
+    ? state.value.initialized
+      ? '/' + encodeURIComponent(state.value.username) + '/manage/'
+      : '/onboarding'
     : '/',
   { replace: true },
 )

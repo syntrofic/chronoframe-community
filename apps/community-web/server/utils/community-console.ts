@@ -17,6 +17,94 @@ import { presentAlbum, presentPhoto } from '../../utils/presentation'
 
 const resourcePath = /^([a-f0-9-]{36})$/
 
+type CommunityProfile = {
+  displayName: string
+  author: string
+  slogan: string
+  homeView: 'photos' | 'albums'
+  theme: 'light' | 'dark' | 'system'
+}
+
+function settingField(
+  key: string,
+  type: 'string' | 'boolean' | 'json',
+  value: unknown,
+  extra: Record<string, unknown>,
+) {
+  const ui: Record<string, unknown> = { type: 'input' }
+  if (key === 'homeView') {
+    ui.type = 'tabs'
+    ui.options = [
+      {
+        label: 'settings.app.homeView.photos',
+        value: 'photos',
+        icon: 'tabler:photo',
+      },
+      {
+        label: 'settings.app.homeView.albums',
+        value: 'albums',
+        icon: 'tabler:folders',
+      },
+    ]
+  } else if (key === 'appearance.theme') {
+    ui.type = 'tabs'
+    ui.options = [
+      {
+        label: 'settings.app.appearance.theme.light',
+        value: 'light',
+        icon: 'tabler:sun',
+      },
+      {
+        label: 'settings.app.appearance.theme.dark',
+        value: 'dark',
+        icon: 'tabler:moon',
+      },
+      {
+        label: 'settings.app.appearance.theme.system',
+        value: 'system',
+        icon: 'tabler:device-desktop',
+      },
+    ]
+    ui.help = 'settings.app.appearance.theme.help'
+  } else if (key === 'slogan') {
+    ui.help = 'settings.app.slogan.help'
+  }
+  if (key === 'title') {
+    ui.required = true
+    ui.placeholder = 'ChronoFrame'
+  }
+  return {
+    namespace: 'app',
+    key,
+    type,
+    value,
+    defaultValue: '',
+    label: `settings.app.${key.replace('appearance.', 'appearance.')}.label`,
+    description: `settings.app.${key.replace('appearance.', 'appearance.')}.description`,
+    isPublic: true,
+    ui,
+    ...extra,
+  }
+}
+
+function profileFields(profile: CommunityProfile) {
+  return [
+    settingField('title', 'string', profile.displayName, {
+      defaultValue: 'ChronoFrame',
+    }),
+    settingField('slogan', 'string', profile.slogan, {}),
+    settingField('author', 'string', profile.author, {}),
+    settingField('homeView', 'string', profile.homeView, {
+      defaultValue: 'photos',
+      enum: ['photos', 'albums'],
+    }),
+    settingField('appearance.theme', 'string', profile.theme, {
+      defaultValue: 'system',
+      enum: ['light', 'dark', 'system'],
+    }),
+  ]
+}
+
 export function managedPhoto(photo: Photo, base: string) {
   const item = presentPhoto(photo, base + '/photos', true)
   return {
@@ -134,6 +222,50 @@ export async function communityConsole(
     if (method === 'PUT')
       return send('/tours', { method, body: await readBody(event) })
     throw createError({ statusCode: 405 })
+  }
+  if (path === 'system/settings/fields' && method === 'GET') {
+    const namespace = String(getQuery(event).namespace || '')
+    if (namespace !== 'app') throw createError({ statusCode: 404 })
+    const owner = await send<{ profile: CommunityProfile }>('/profile')
+    return { namespace, fields: profileFields(owner.profile) }
+  }
+  if (path === 'system/settings/batch' && method === 'PUT') {
+    const body = await readBody<{
+      updates?: Array<{ namespace: string; key: string; value: unknown }>
+    }>(event)
+    const supported = new Set([
+      'title',
+      'slogan',
+      'author',
+      'homeView',
+      'appearance.theme',
+    ])
+    const updates = body?.updates ?? []
+    if (
+      !updates.length ||
+      updates.some(
+        (update) => update.namespace !== 'app' || !supported.has(update.key),
+      )
+    )
+      throw createError({
+        statusCode: 422,
+        statusMessage: 'Unsupported settings',
+      })
+    const owner = await send<{ profile: CommunityProfile }>('/profile')
+    const next: CommunityProfile = { ...owner.profile }
+    for (const update of updates) {
+      if (update.key === 'title') next.displayName = String(update.value ?? '')
+      if (update.key === 'slogan') next.slogan = String(update.value ?? '')
+      if (update.key === 'author') next.author = String(update.value ?? '')
+      if (update.key === 'homeView')
+        next.homeView = update.value === 'albums' ? 'albums' : 'photos'
+      if (update.key === 'appearance.theme')
+        next.theme = ['light', 'dark', 'system'].includes(String(update.value))
+          ? (update.value as CommunityProfile['theme'])
+          : 'system'
+    }
+    await send('/profile', { method: 'PUT', body: next })
+    return { success: true, updated: updates.length }
   }
   if (method === 'GET') {
     if (path === 'library/version') return send('/library/version')

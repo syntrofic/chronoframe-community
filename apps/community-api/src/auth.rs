@@ -1,6 +1,6 @@
 use crate::{
     api::{ApiError, App, Result, UNAUTHORIZED},
-    store,
+    profile, store,
 };
 use anyhow::{Context, ensure};
 use axum::{
@@ -149,8 +149,12 @@ pub async fn session(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<
         Some(owner) => store::account_name(&app.db, owner).await?,
         None => None,
     };
+    let initialized = match &id {
+        Some(owner) => profile::is_initialized(&app.db, owner).await?,
+        None => false,
+    };
     Ok(Json(
-        json!({"id":id,"username":username,"casdoor_available":app.casdoor.is_some(),"dev_sessions":app.allow_dev_sessions}),
+        json!({"id":id,"username":username,"initialized":initialized,"casdoor_available":app.casdoor.is_some(),"dev_sessions":app.allow_dev_sessions}),
     ))
 }
 
@@ -293,7 +297,15 @@ pub async fn callback(
     )
     .await
     .map_err(ApiError::internal)?;
-    let mut redirect = Redirect::to(&format!("/{username}/")).into_response();
+    let owner = store::account_id(&app.db, &username)
+        .await?
+        .ok_or(UNAUTHORIZED)?;
+    let target = if profile::is_initialized(&app.db, &owner).await? {
+        format!("/{username}/")
+    } else {
+        "/onboarding".into()
+    };
+    let mut redirect = Redirect::to(&target).into_response();
     set_cookie(&mut redirect, LOGIN_COOKIE, "", 0);
     set_cookie(&mut redirect, SESSION_COOKIE, &token, SESSION_SECONDS);
     Ok(redirect)

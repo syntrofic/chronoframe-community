@@ -2,11 +2,12 @@ import type {
   Album as GalleryAlbum,
   Photo as GalleryPhoto,
 } from '@chronoframe/contracts/resources'
-import type { Album, Photo } from '../composables/useGallery'
+import type { Album, GalleryProfile, Photo } from '../composables/useGallery'
 
 export interface AccountGallery {
   username: string
   own: boolean
+  profile: GalleryProfile
   photos: Photo[]
   albums: Album[]
 }

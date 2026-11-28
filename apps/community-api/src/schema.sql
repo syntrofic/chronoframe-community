@@ -16,6 +16,32 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS account_profiles (
+    owner TEXT PRIMARY KEY REFERENCES accounts(id),
+    initialized_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS profile_revisions (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    owner TEXT NOT NULL REFERENCES accounts(id),
+    body TEXT NOT NULL CHECK(json_valid(body)),
+    state TEXT NOT NULL CHECK(state IN ('pending','approved','rejected','superseded')),
+    review_lease TEXT,
+    review_until INTEGER,
+    reason TEXT,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+CREATE INDEX IF NOT EXISTS profile_revisions_owner ON profile_revisions(owner,seq DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS profile_revisions_pending ON profile_revisions(owner) WHERE state='pending';
+CREATE INDEX IF NOT EXISTS profile_revisions_claim ON profile_revisions(seq) WHERE state='pending';
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    name TEXT PRIMARY KEY,
+    applied_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
 CREATE TABLE IF NOT EXISTS uploads (
     id TEXT PRIMARY KEY,
     owner TEXT NOT NULL REFERENCES accounts(id),

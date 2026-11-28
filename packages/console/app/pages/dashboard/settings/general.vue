@@ -18,6 +18,7 @@ useHead({
 })
 
 const colorMode = useColorMode()
+const consolePaths = useConsolePaths()
 
 const { fields, state, submit, loading, commitField } = useSettingsForm('app')
 const { t } = useI18n()
@@ -340,6 +341,7 @@ const handleAppearanceSettingsSubmit = async () => {
           </footer>
         </section>
         <section
+          v-if="!consolePaths.scoped"
           class="rounded-md border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
         >
           <header
