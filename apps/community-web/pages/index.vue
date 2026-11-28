@@ -11,23 +11,18 @@ const galleryPath = computed(() =>
     ? '/' + encodeURIComponent(state.value.username) + '/'
     : null,
 )
-const loginProviders = [
-  { id: 'github', icon: 'tabler:brand-github', label: '使用 GitHub 继续' },
-  { id: 'google', icon: 'tabler:brand-google', label: '使用 Google 继续' },
-]
-const providerButtons = computed(() =>
-  loginProviders.map<ButtonProps>(({ id, icon, label }) => ({
-    icon,
-    label,
-    size: 'lg',
-    color: 'neutral',
-    variant: 'subtle',
-    block: true,
-    to: '/api/auth/login?provider=' + id,
-    external: true,
-    disabled: !state.value?.casdoor_available,
-  })),
-)
+const loginButton = computed<ButtonProps>(() => ({
+  icon: 'tabler:login',
+  trailingIcon: 'tabler:arrow-right',
+  label: '登录或注册',
+  size: 'lg',
+  color: 'neutral',
+  variant: 'subtle',
+  block: true,
+  to: '/api/auth/login',
+  external: true,
+  disabled: !state.value?.casdoor_available,
+}))
 const actions = computed<ButtonProps[]>(() =>
   galleryPath.value
     ? [
@@ -42,7 +37,7 @@ const actions = computed<ButtonProps[]>(() =>
           to: galleryPath.value,
         },
       ]
-    : providerButtons.value,
+    : [loginButton.value],
 )
 
 async function useDevSession() {

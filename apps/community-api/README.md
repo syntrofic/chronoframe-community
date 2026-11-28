@@ -23,7 +23,7 @@ pnpm exec nuxt dev apps/community-web
 
 | 路径 | 用途 |
 | --- | --- |
-| `/` | 项目介绍，访客可选择 GitHub 或 Google 登录，已登录用户可手动进入自己的图库 |
+| `/` | 项目介绍，访客点击「登录或注册」进入统一认证，已登录用户可手动进入自己的图库 |
 | `/{user}/` | 个人图库 |
 | `/{user}/photos/{photo}` | 照片预览 |
 | `/{user}/albums/` | 个人相册列表 |
@@ -43,7 +43,7 @@ pnpm exec nuxt dev apps/community-web
 
 在 Casdoor 应用绑定名为 `github` 和 `google` 的登录方式，并登记回调 `https://gallery.example.org/api/auth/callback`。把 `CASDOOR_ISSUER` 设为发现文档中的精确 `issuer`，例如 `https://id.example.org`。再注入 `CASDOOR_CLIENT_ID`、`CASDOOR_CLIENT_SECRET` 和 `CHRONOFRAME_PUBLIC_ORIGIN`。
 
-访客点击首页按钮后访问 `/api/auth/login?provider=github` 或 `/api/auth/login?provider=google`。服务跳转到 Casdoor 的 OIDC 授权入口，通过 `provider_hint` 传递所选方式。未指定 `provider` 时交由 Casdoor 显示登录选项。Casdoor 完成身份验证后把授权码返回给图库，Rust 使用 PKCE、state 和 nonce 验证登录。
+访客点击首页「登录或注册」按钮后访问 `/api/auth/login` 进入 Syntrofic 统一认证（支持邮箱注册、GitHub、Google 等），登录与注册方式统一在 Casdoor 应用内管理。服务跳转到 Casdoor 的 OIDC 授权入口，由 Casdoor 显示登录选项。Casdoor 完成身份验证后把授权码返回给图库，Rust 使用 PKCE、state 和 nonce 验证登录。
 
 已验证的 `(issuer, sub)` 对应一个内部 UUID，供照片归属、相册归属和配额使用。账号首次分配路径时会采用可用的 Casdoor 用户名，统一为小写。保留名或重名使用稳定的 `member-…` 路径。浏览器会话通过 HTTPS Cookie 传递。主动选择登录并完成授权后进入 `/{user}/`。再次打开站点首页时仍展示项目介绍。退出使当前相册会话失效。
 
