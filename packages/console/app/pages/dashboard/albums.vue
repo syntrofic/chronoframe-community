@@ -128,6 +128,7 @@ const {
 const isSelectorFilterOpen = ref(false)
 const selectorUpload = useCommunityPhotoUpload(6)
 const selectorFileInput = ref<HTMLInputElement | null>(null)
+const isSelectorDragOver = ref(false)
 const selectorUploadMaxSizeMB = computed(() => {
   const value = getSetting('system:upload.maxFileSize')
   return typeof value === 'number' ? value : 20
@@ -168,10 +169,7 @@ function addUploadedPhotoToDraft(photoId: string) {
     draftSelectedPhotoIds.value.push(photoId)
 }
 
-function handleSelectorFiles(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = Array.from(input.files || [])
-  input.value = ''
+function enqueueSelectorFiles(files: File[]) {
   if (!files.length) return
   const maxSize = selectorUploadMaxSizeMB.value * 1_000_000
   const valid: File[] = []
@@ -192,6 +190,39 @@ function handleSelectorFiles(event: Event) {
     })
   if (!valid.length) return
   void selectorUpload.enqueue(valid, undefined, addUploadedPhotoToDraft)
+}
+
+function handleSelectorFiles(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  input.value = ''
+  enqueueSelectorFiles(files)
+}
+
+function handleSelectorDrop(event: DragEvent) {
+  isSelectorDragOver.value = false
+  enqueueSelectorFiles(Array.from(event.dataTransfer?.files || []))
+}
+
+function selectorThumb(photo?: Photo | null) {
+  return photo?.thumbnailUrl || '/thumbnail-pending.svg'
+}
+
+function selectorPhotoProcessing(photo: Photo) {
+  return !photo.thumbnailUrl || photo.thumbnailUrl === '/thumbnail-pending.svg'
+}
+
+function selectorPhotoStatusLabel(photo: Photo) {
+  if (!selectorPhotoProcessing(photo)) return ''
+  const review = (photo as ConsolePhoto).community
+  if (
+    review &&
+    (review.imageState === 'rejected' ||
+      review.imageState === 'failed' ||
+      review.textState === 'rejected')
+  )
+    return '暂不可用'
+  return '处理与审核中'
 }
 
 const totalSelectedFilters = computed(() => {
@@ -597,19 +628,17 @@ const selectorFilteredPhotos = computed(() => {
   return unifiedFilteredPhotos.value.filter((photo) => ids.has(photo.id))
 })
 
-const selectedPhotosPreview = computed(() => {
+const selectedPhotoObjects = computed(() => {
   return draftSelectedPhotoIds.value
     .map((id) => allPhotos.value.find((photo) => photo.id === id))
     .filter((photo): photo is Photo => Boolean(photo))
-    .slice(0, 8)
 })
 
-const selectedPhotosOverflowCount = computed(() => {
-  return Math.max(
-    draftSelectedPhotoIds.value.length - selectedPhotosPreview.value.length,
-    0,
-  )
-})
+const effectiveDraftCoverPhotoId = computed(() =>
+  draftSelectedPhotoIds.value.includes(draftCoverPhotoId.value)
+    ? draftCoverPhotoId.value
+    : draftSelectedPhotoIds.value[0] || '',
+)
 
 onMounted(loadAlbums)
 if (consolePaths.scoped) {
@@ -925,8 +954,7 @@ const columns = computed<any[]>(() => [
             >
               <ThumbImage
                 :src="
-                  allPhotos.find((p) => p.id === coverPhotoId)?.thumbnailUrl ||
-                  ''
+                  selectorThumb(allPhotos.find((p) => p.id === coverPhotoId))
                 "
                 :alt="coverPhotoId"
                 class="absolute inset-0 w-full h-full object-cover"
@@ -1078,10 +1106,9 @@ const columns = computed<any[]>(() => [
                       :key="photoId"
                       class="relative group aspect-square rounded-lg overflow-hidden bg-gray-200 dark:bg-neutral-700"
                     >
-                      <img
+                      <ThumbImage
                         :src="
-                          allPhotos.find((p) => p.id === photoId)
-                            ?.thumbnailUrl || ''
+                          selectorThumb(allPhotos.find((p) => p.id === photoId))
                         "
                         :alt="photoId"
                         class="w-full h-full object-cover"
@@ -1244,16 +1271,6 @@ const columns = computed<any[]>(() => [
                       {{ $t('dashboard.albums.modal.selectAll') }}
                     </UButton>
 
-                    <UButton
-                      v-if="consolePaths.scoped"
-                      color="primary"
-                      variant="soft"
-                      size="sm"
-                      icon="tabler:cloud-upload"
-                      @click="openSelectorFilePicker"
-                    >
-                      从电脑上传
-                    </UButton>
                     <input
                       ref="selectorFileInput"
                       type="file"
@@ -1275,7 +1292,7 @@ const columns = computed<any[]>(() => [
                         }}
                       </UBadge>
                       <UBadge
-                        v-if="draftCoverPhotoId"
+                        v-if="effectiveDraftCoverPhotoId"
                         color="warning"
                         variant="soft"
                         icon="tabler:star-filled"
@@ -1342,129 +1359,170 @@ const columns = computed<any[]>(() => [
                     </UBadge>
                   </div>
 
-                  <UCard
-                    variant="subtle"
-                    :ui="{
-                      body: 'p-2 sm:p-2',
-                    }"
+                  <section
+                    v-if="consolePaths.scoped"
+                    role="button"
+                    tabindex="0"
+                    aria-label="上传照片到当前相册"
+                    class="group rounded-xl border border-dashed px-4 py-4 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/70"
+                    :class="
+                      isSelectorDragOver
+                        ? 'border-primary-500 bg-primary-50/90 dark:border-primary-400 dark:bg-primary-950/30'
+                        : 'border-neutral-300 bg-neutral-50/80 hover:border-primary-400 hover:bg-primary-50/50 dark:border-neutral-700 dark:bg-neutral-900/60 dark:hover:border-primary-600 dark:hover:bg-primary-950/20'
+                    "
+                    @click="openSelectorFilePicker"
+                    @keydown.enter.prevent="openSelectorFilePicker"
+                    @keydown.space.prevent="openSelectorFilePicker"
+                    @dragenter.prevent="isSelectorDragOver = true"
+                    @dragover.prevent="isSelectorDragOver = true"
+                    @dragleave.prevent="isSelectorDragOver = false"
+                    @drop.prevent="handleSelectorDrop"
                   >
-                    <div>
+                    <div class="flex items-start gap-3">
                       <div
-                        v-if="selectedPhotosPreview.length > 0"
-                        class="flex h-full items-center gap-2 overflow-x-auto"
+                        class="flex size-10 shrink-0 items-center justify-center rounded-full transition"
+                        :class="
+                          isSelectorDragOver
+                            ? 'bg-primary-500 text-white'
+                            : 'bg-primary-100 text-primary-700 group-hover:bg-primary-200 dark:bg-primary-900/60 dark:text-primary-300'
+                        "
                       >
-                        <button
-                          v-for="photo in selectedPhotosPreview"
-                          :key="photo.id"
-                          class="relative h-12 w-12 shrink-0 overflow-hidden rounded-md border-2 transition"
-                          :class="
-                            draftCoverPhotoId === photo.id
-                              ? 'border-warning-500'
-                              : 'border-transparent hover:border-gray-300 dark:hover:border-neutral-500'
-                          "
-                          @click="setDraftCoverPhoto(photo.id)"
-                        >
-                          <ThumbImage
-                            :src="photo.thumbnailUrl || ''"
-                            :alt="photo.title || $t('ui.photo.altFallback')"
-                            class="h-full w-full object-cover"
-                          />
-                          <div
-                            v-if="draftCoverPhotoId === photo.id"
-                            class="absolute inset-x-0 bottom-0 flex items-center justify-center bg-warning-500/90 py-0.5"
-                          >
-                            <Icon
-                              name="tabler:star-filled"
-                              size="12"
-                              class="text-white"
-                            />
-                          </div>
-                        </button>
-
-                        <UBadge
-                          v-if="selectedPhotosOverflowCount > 0"
-                          variant="soft"
-                          color="neutral"
-                          class="shrink-0"
-                        >
-                          +{{ selectedPhotosOverflowCount }}
-                        </UBadge>
+                        <Icon
+                          name="tabler:cloud-upload"
+                          class="size-5"
+                        />
                       </div>
-                      <div
-                        v-else
-                        class="flex h-full items-center"
-                      >
+                      <div class="min-w-0 flex-1">
+                        <p
+                          class="text-sm font-semibold text-neutral-900 dark:text-neutral-100"
+                        >
+                          点击选择照片，或直接把照片拖到这里
+                        </p>
+                        <p
+                          class="mt-0.5 text-xs leading-5 text-neutral-600 dark:text-neutral-400"
+                        >
+                          支持一次上传多张；新照片处理完成后会自动加入当前相册，也可以继续勾选下方已有照片。
+                        </p>
+
                         <div
-                          class="flex h-12 w-full items-center gap-2 rounded-md border border-dashed border-gray-300 bg-gray-50/80 px-3 text-xs text-gray-600 dark:border-neutral-700 dark:bg-neutral-800/60 dark:text-gray-300"
+                          v-if="selectorUploadItems.length"
+                          class="mt-3 space-y-2 border-t border-neutral-200 pt-3 dark:border-neutral-700"
+                          @click.stop
                         >
-                          <Icon
-                            name="tabler:photo-plus"
-                            size="14"
-                            class="shrink-0 text-gray-500 dark:text-gray-400"
-                          />
-                          <span class="truncate">
-                            {{ $t('dashboard.albums.form.selectPhotos') }}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </UCard>
-
-                  <div
-                    v-if="selectorUploadItems.length"
-                    class="rounded-lg border border-neutral-200 bg-white/80 p-3 dark:border-neutral-700 dark:bg-neutral-900/70"
-                  >
-                    <div
-                      class="mb-2 flex items-center justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400"
-                    >
-                      <span>{{
-                        selectorUploadActive ? '正在上传并处理照片' : '最近上传'
-                      }}</span>
-                      <span>新上传的照片会自动加入当前选择</span>
-                    </div>
-                    <div class="space-y-2">
-                      <div
-                        v-for="item in selectorUploadItems"
-                        :key="item.fileId"
-                        class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-xs"
-                      >
-                        <div class="min-w-0">
-                          <p
-                            class="truncate font-medium text-neutral-700 dark:text-neutral-200"
-                          >
-                            {{ item.fileName }}
-                          </p>
                           <div
-                            class="mt-1 h-1 overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-700"
+                            v-for="item in selectorUploadItems"
+                            :key="item.fileId"
+                            class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-xs"
                           >
-                            <div
-                              class="h-full rounded-full transition-all"
+                            <div class="min-w-0">
+                              <p
+                                class="truncate font-medium text-neutral-700 dark:text-neutral-200"
+                              >
+                                {{ item.fileName }}
+                              </p>
+                              <div
+                                class="mt-1 h-1 overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-700"
+                              >
+                                <div
+                                  class="h-full rounded-full transition-all"
+                                  :class="
+                                    item.status === UploadQueueStatus.Error
+                                      ? 'bg-error-500'
+                                      : item.status ===
+                                          UploadQueueStatus.Completed
+                                        ? 'bg-success-500'
+                                        : 'bg-primary-500'
+                                  "
+                                  :style="{
+                                    width: `${Math.round(item.progress ?? (item.status === UploadQueueStatus.Processing ? 100 : 0))}%`,
+                                  }"
+                                />
+                              </div>
+                            </div>
+                            <span
+                              class="shrink-0"
                               :class="
                                 item.status === UploadQueueStatus.Error
-                                  ? 'bg-error-500'
-                                  : item.status === UploadQueueStatus.Completed
-                                    ? 'bg-success-500'
-                                    : 'bg-primary-500'
+                                  ? 'text-error-500'
+                                  : 'text-neutral-500 dark:text-neutral-400'
                               "
-                              :style="{
-                                width: `${Math.round(item.progress ?? (item.status === UploadQueueStatus.Processing ? 100 : 0))}%`,
-                              }"
-                            />
+                              :title="item.error"
+                              >{{ selectorUploadStatus(item) }}</span
+                            >
                           </div>
                         </div>
-                        <span
-                          class="shrink-0"
-                          :class="
-                            item.status === UploadQueueStatus.Error
-                              ? 'text-error-500'
-                              : 'text-neutral-500 dark:text-neutral-400'
-                          "
-                          :title="item.error"
-                          >{{ selectorUploadStatus(item) }}</span
-                        >
                       </div>
                     </div>
-                  </div>
+                  </section>
+
+                  <section
+                    class="rounded-xl border border-neutral-200 bg-white px-4 py-3 dark:border-neutral-800 dark:bg-neutral-950/70"
+                  >
+                    <div
+                      class="flex flex-wrap items-start justify-between gap-3"
+                    >
+                      <div>
+                        <h3
+                          class="text-sm font-semibold text-neutral-900 dark:text-neutral-100"
+                        >
+                          相册封面
+                        </h3>
+                        <p
+                          class="mt-0.5 text-xs leading-5 text-neutral-600 dark:text-neutral-400"
+                        >
+                          封面在这里单独指定，不影响下方照片选择；未指定时使用第一张照片。
+                        </p>
+                      </div>
+                      <UBadge
+                        v-if="effectiveDraftCoverPhotoId"
+                        color="warning"
+                        variant="soft"
+                        icon="tabler:star-filled"
+                      >
+                        已选择封面
+                      </UBadge>
+                    </div>
+
+                    <div
+                      v-if="selectedPhotoObjects.length"
+                      class="mt-3 flex gap-2 overflow-x-auto pb-1"
+                    >
+                      <button
+                        v-for="photo in selectedPhotoObjects"
+                        :key="photo.id"
+                        type="button"
+                        class="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning-400/70"
+                        :class="
+                          effectiveDraftCoverPhotoId === photo.id
+                            ? 'border-warning-500'
+                            : 'border-transparent hover:border-neutral-300 dark:hover:border-neutral-600'
+                        "
+                        :aria-label="`将 ${photo.title || photo.storageKey || photo.id} 设为相册封面`"
+                        @click="setDraftCoverPhoto(photo.id)"
+                      >
+                        <ThumbImage
+                          :src="selectorThumb(photo)"
+                          :alt="photo.title || $t('ui.photo.altFallback')"
+                          class="h-full w-full object-cover"
+                        />
+                        <span
+                          v-if="effectiveDraftCoverPhotoId === photo.id"
+                          class="absolute inset-x-0 bottom-0 flex items-center justify-center bg-warning-500/95 py-0.5 text-white"
+                        >
+                          <Icon
+                            name="tabler:star-filled"
+                            class="size-3"
+                          />
+                        </span>
+                      </button>
+                    </div>
+                    <div
+                      v-else
+                      class="mt-3 flex h-14 items-center rounded-lg border border-dashed border-neutral-300 px-3 text-xs text-neutral-500 dark:border-neutral-700 dark:text-neutral-400"
+                    >
+                      先在下方选择照片，然后回到这里指定封面。
+                    </div>
+                  </section>
                 </div>
               </div>
 
@@ -1492,10 +1550,32 @@ const columns = computed<any[]>(() => [
                       }"
                     >
                       <ThumbImage
-                        :src="photo.thumbnailUrl || ''"
+                        :src="selectorThumb(photo)"
                         :alt="photo.title || $t('ui.photo.altFallback')"
                         class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                       />
+
+                      <div
+                        v-if="selectorPhotoStatusLabel(photo)"
+                        class="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-neutral-900/28 text-white backdrop-blur-[1px]"
+                      >
+                        <Icon
+                          :name="
+                            selectorPhotoStatusLabel(photo) === '暂不可用'
+                              ? 'tabler:photo-off'
+                              : 'tabler:loader-2'
+                          "
+                          class="size-5"
+                          :class="
+                            selectorPhotoStatusLabel(photo) === '暂不可用'
+                              ? ''
+                              : 'animate-spin'
+                          "
+                        />
+                        <span class="text-[10px] font-medium">
+                          {{ selectorPhotoStatusLabel(photo) }}
+                        </span>
+                      </div>
 
                       <div
                         class="absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-black/55 via-black/10 to-transparent"
@@ -1543,26 +1623,6 @@ const columns = computed<any[]>(() => [
                           size="14"
                         />
                       </div>
-
-                      <UButton
-                        v-if="draftCoverPhotoId !== photo.id"
-                        size="xs"
-                        color="warning"
-                        variant="solid"
-                        icon="tabler:star"
-                        class="absolute right-1.5 top-1.5 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100"
-                        @click.stop="setDraftCoverPhoto(photo.id)"
-                      />
-
-                      <UBadge
-                        v-else
-                        color="warning"
-                        variant="solid"
-                        icon="tabler:star-filled"
-                        class="absolute right-1.5 top-1.5"
-                      >
-                        {{ $t('dashboard.albums.modal.setCover') }}
-                      </UBadge>
                     </div>
                   </button>
                 </div>
@@ -1589,16 +1649,12 @@ const columns = computed<any[]>(() => [
                   >
                     {{ $t('dashboard.albums.modal.tryOtherKeywords') }}
                   </p>
-                  <UButton
+                  <p
                     v-if="consolePaths.scoped && !hasActiveFilters"
-                    class="mt-4"
-                    color="primary"
-                    variant="soft"
-                    icon="tabler:cloud-upload"
-                    @click="openSelectorFilePicker"
+                    class="mt-3 text-sm text-neutral-500 dark:text-neutral-400"
                   >
-                    从电脑上传照片
-                  </UButton>
+                    使用上方区域选择或拖入照片上传。
+                  </p>
                 </div>
               </div>
 

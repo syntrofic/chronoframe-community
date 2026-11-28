@@ -9,9 +9,7 @@ export const DEFAULT_AVATAR_URL = '/web-app-manifest-192x192.png'
 export function getAvatarInputType(
   value: string | null | undefined,
 ): 'text' | 'url' {
-  return /^\/avatar\/avatar-[a-f0-9]{16}\.webp$/.test(value ?? '')
-    ? 'text'
-    : 'url'
+  return (value ?? '').startsWith('/') ? 'text' : 'url'
 }
 
 /**

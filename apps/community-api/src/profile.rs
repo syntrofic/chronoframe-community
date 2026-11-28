@@ -4,7 +4,7 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Multipart, Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
@@ -21,6 +21,11 @@ const INITIALIZATION_COMPLETED: ApiError =
 const USERNAME_CONFLICT: ApiError = ApiError(StatusCode::CONFLICT, "username_unavailable");
 const INVALID_USERNAME: ApiError = ApiError(StatusCode::UNPROCESSABLE_ENTITY, "invalid_username");
 const PROFILE_MISSING: ApiError = ApiError(StatusCode::NOT_FOUND, "gallery_not_found");
+
+const INVALID_AVATAR: ApiError = ApiError(StatusCode::UNPROCESSABLE_ENTITY, "invalid_avatar");
+const AVATAR_REJECTED: ApiError = ApiError(StatusCode::UNPROCESSABLE_ENTITY, "avatar_rejected");
+const AVATAR_UNAVAILABLE: ApiError = ApiError(StatusCode::BAD_GATEWAY, "avatar_unavailable");
+const AVATAR_MAX_INPUT_BYTES: usize = 5 * 1024 * 1024;
 
 fn default_home_view() -> String {
     "photos".into()
@@ -214,6 +219,45 @@ pub async fn replace(
     Ok(revision)
 }
 
+async fn approved_avatar(db: &SqlitePool, owner: &str) -> Result<Option<(String, i64)>> {
+    Ok(
+        sqlx::query_as("SELECT object_id,bytes FROM profile_avatars WHERE owner=?")
+            .bind(owner)
+            .fetch_optional(db)
+            .await?,
+    )
+}
+
+fn avatar_url(username: &str, present: bool) -> Option<String> {
+    present.then(|| "/".to_owned() + &urlencoding(username) + "/api/gallery/avatar")
+}
+
+fn urlencoding(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+                (byte as char).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect()
+}
+
+async fn profile_json(
+    db: &SqlitePool,
+    owner: &str,
+    username: &str,
+    draft: &ProfileDraft,
+) -> Result<Value> {
+    let mut value = serde_json::to_value(draft).map_err(ApiError::internal)?;
+    if let Some(url) = avatar_url(username, approved_avatar(db, owner).await?.is_some()) {
+        value["avatarUrl"] = json!(url);
+    }
+    Ok(value)
+}
+
 fn version_json(view: &ProfileVersionView) -> Value {
     json!({
         "published": view.published,
@@ -234,10 +278,11 @@ async fn owner_response(app: &App, owner: &str) -> Result<Json<Value>> {
         .clone()
         .or(versions.published.clone())
         .unwrap_or_else(|| ProfileDraft::fallback(&username));
+    let profile = profile_json(&app.db, &owner, &username, &effective).await?;
     Ok(Json(json!({
         "username": username,
         "initialized": initialized,
-        "profile": effective,
+        "profile": profile,
         "versions": version_json(&versions),
     })))
 }
@@ -289,7 +334,127 @@ pub async fn public(
     let profile = public_profile(&app.db, &owner, &username)
         .await?
         .ok_or(PROFILE_MISSING)?;
+    let profile = profile_json(&app.db, &owner, &username, &profile).await?;
     Ok(Json(json!({"username": username, "profile": profile})))
+}
+
+pub async fn public_avatar(
+    State(app): State<Arc<App>>,
+    Path(user): Path<String>,
+) -> Result<Response> {
+    let username = store::canonical_username(&user).ok_or(PROFILE_MISSING)?;
+    let owner = store::account_id(&app.db, &username)
+        .await?
+        .ok_or(PROFILE_MISSING)?;
+    if !is_initialized(&app.db, &owner).await? {
+        return Err(PROFILE_MISSING);
+    }
+    crate::api::private_webp(&app, approved_avatar(&app.db, &owner).await?).await
+}
+
+pub async fn upload_avatar(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    mut multipart: Multipart,
+) -> Result<Json<Value>> {
+    let owner = auth::owner(&app, &headers, true).await?;
+    require_initialized(&app.db, &owner).await?;
+    let mut source = None;
+    while let Some(field) = multipart.next_field().await.map_err(|_| INVALID_AVATAR)? {
+        if field.name() != Some("file") {
+            continue;
+        }
+        let content_type = field.content_type().map(str::to_owned);
+        let data = field.bytes().await.map_err(|_| INVALID_AVATAR)?;
+        let valid_type = content_type.as_deref().is_some_and(|value| {
+            matches!(
+                value,
+                "image/jpeg" | "image/png" | "image/webp" | "image/gif"
+            )
+        });
+        if data.is_empty() || data.len() > AVATAR_MAX_INPUT_BYTES || !valid_type {
+            return Err(INVALID_AVATAR);
+        }
+        source = Some(data);
+    }
+    let source = source.ok_or(INVALID_AVATAR)?;
+    let username = store::account_name(&app.db, &owner)
+        .await?
+        .ok_or(PROFILE_MISSING)?;
+    let converted = app
+        .images
+        .convert_avatar(&owner, &store::uuid(), source)
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error, "Avatar conversion failed");
+            INVALID_AVATAR
+        })?;
+    let moderate = async {
+        let content = app
+            .images
+            .content(&converted.object_id, converted.bytes as u64)
+            .await?
+            .bytes()
+            .await?;
+        if let Some(moderator) = &app.moderator {
+            moderator.moderate_webp(content.to_vec()).await
+        } else {
+            Ok(crate::api::Decision::Approved)
+        }
+    };
+    let decision = match moderate.await {
+        Ok(decision) => decision,
+        Err(error) => {
+            tracing::warn!(%error, "Avatar moderation failed");
+            let _ = app.images.delete(&converted.object_id).await;
+            return Err(AVATAR_UNAVAILABLE);
+        }
+    };
+    if matches!(decision, crate::api::Decision::Rejected) {
+        let _ = app.images.delete(&converted.object_id).await;
+        return Err(AVATAR_REJECTED);
+    }
+    let old: Option<String> =
+        sqlx::query_scalar("SELECT object_id FROM profile_avatars WHERE owner=?")
+            .bind(&owner)
+            .fetch_optional(&app.db)
+            .await?;
+    sqlx::query(
+        "INSERT INTO profile_avatars(owner,object_id,bytes,width,height,updated_at)
+         VALUES (?,?,?,?,?,unixepoch())
+         ON CONFLICT(owner) DO UPDATE SET object_id=excluded.object_id,bytes=excluded.bytes,
+           width=excluded.width,height=excluded.height,updated_at=excluded.updated_at",
+    )
+    .bind(&owner)
+    .bind(&converted.object_id)
+    .bind(converted.bytes)
+    .bind(converted.width)
+    .bind(converted.height)
+    .execute(&app.db)
+    .await?;
+    if let Some(old) = old.filter(|old| old != &converted.object_id) {
+        let _ = app.images.delete(&old).await;
+    }
+    Ok(Json(json!({
+        "url": avatar_url(&username, true),
+        "bytes": converted.bytes,
+        "width": converted.width,
+        "height": converted.height,
+    })))
+}
+
+pub async fn delete_avatar(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<StatusCode> {
+    let owner = auth::owner(&app, &headers, true).await?;
+    require_initialized(&app.db, &owner).await?;
+    let old: Option<String> =
+        sqlx::query_scalar("DELETE FROM profile_avatars WHERE owner=? RETURNING object_id")
+            .bind(&owner)
+            .fetch_optional(&app.db)
+            .await?;
+    if let Some(old) = old {
+        let _ = app.images.delete(&old).await;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

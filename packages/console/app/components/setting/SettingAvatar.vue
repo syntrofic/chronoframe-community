@@ -12,9 +12,12 @@ interface Props {
   modelValue?: string | null
   fieldKey?: string
   placeholder?: string
+  allowUrl?: boolean
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), {
+  allowUrl: true,
+})
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
@@ -188,6 +191,7 @@ const removeAvatar = async () => {
     </div>
 
     <UInput
+      v-if="allowUrl"
       v-model="urlValue"
       :type="getAvatarInputType(urlValue)"
       icon="tabler:link"

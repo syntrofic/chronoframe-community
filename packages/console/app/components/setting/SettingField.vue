@@ -117,6 +117,7 @@ const getComponentProps = (): Record<string, any> => {
       break
     case 'avatar':
       propsMap.fieldKey = props.field.key
+      propsMap.allowUrl = props.field.ui.allowUrl !== false
       break
   }
 

@@ -96,6 +96,8 @@ export interface FieldUIConfig {
   variant?: 'soft' | 'outline'
   icon?: string
 
+  allowUrl?: boolean
+
   // 行数（仅用于 textarea 类型，可选）
   // SettingField.vue 默认值为 3
   rows?: number
