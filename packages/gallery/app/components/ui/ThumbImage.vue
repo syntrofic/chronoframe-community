@@ -58,6 +58,14 @@ const { stop } = useIntersectionObserver(
   },
 )
 
+watch(
+  () => props.src,
+  () => {
+    isLoaded.value = false
+    isError.value = false
+  },
+)
+
 const onLoaded = () => {
   isLoaded.value = true
   emit('load')

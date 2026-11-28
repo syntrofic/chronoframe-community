@@ -12,6 +12,7 @@ export interface GalleryProfile {
   slogan: string
   homeView: 'photos' | 'albums'
   theme: 'light' | 'dark' | 'system'
+  avatarUrl?: string | null
 }
 
 export interface TextDraft {

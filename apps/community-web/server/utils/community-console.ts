@@ -2,6 +2,7 @@ import {
   createError,
   getQuery,
   getRequestHeaders,
+  proxyRequest,
   readBody,
   sendNoContent,
   setResponseStatus,
@@ -23,6 +24,7 @@ type CommunityProfile = {
   slogan: string
   homeView: 'photos' | 'albums'
   theme: 'light' | 'dark' | 'system'
+  avatarUrl?: string | null
 }
 
 function settingField(
@@ -69,6 +71,11 @@ function settingField(
   } else if (key === 'slogan') {
     ui.help = 'settings.app.slogan.help'
   }
+  if (key === 'avatarUrl') {
+    ui.type = 'avatar'
+    ui.allowUrl = false
+    ui.help = 'settings.app.avatarUrl.help'
+  }
   if (key === 'title') {
     ui.required = true
     ui.placeholder = 'ChronoFrame'
@@ -94,6 +101,9 @@ function profileFields(profile: CommunityProfile) {
     }),
     settingField('slogan', 'string', profile.slogan, {}),
     settingField('author', 'string', profile.author, {}),
+    settingField('avatarUrl', 'string', profile.avatarUrl || '', {
+      description: 'settings.app.avatarUrl.help',
+    }),
     settingField('homeView', 'string', profile.homeView, {
       defaultValue: 'photos',
       enum: ['photos', 'albums'],
@@ -217,6 +227,20 @@ export async function communityConsole(
     return photos
   }
 
+  if (
+    path === 'system/settings/avatar' &&
+    (method === 'POST' || method === 'DELETE')
+  ) {
+    return proxyRequest(
+      event,
+      new URL(base + '/profile/avatar', origin).toString(),
+      {
+        streamRequest: true,
+        fetchOptions: { redirect: 'manual' },
+      },
+    )
+  }
+
   if (path === 'system/tours') {
     if (method === 'GET') return send('/tours')
     if (method === 'PUT')
@@ -239,6 +263,7 @@ export async function communityConsole(
       'author',
       'homeView',
       'appearance.theme',
+      'avatarUrl',
     ])
     const updates = body?.updates ?? []
     if (
@@ -252,8 +277,10 @@ export async function communityConsole(
         statusMessage: 'Unsupported settings',
       })
     const owner = await send<{ profile: CommunityProfile }>('/profile')
-    const next: CommunityProfile = { ...owner.profile }
+    const { avatarUrl: _avatarUrl, ...profileDraft } = owner.profile
+    const next: Omit<CommunityProfile, 'avatarUrl'> = { ...profileDraft }
     for (const update of updates) {
+      if (update.key === 'avatarUrl') continue
       if (update.key === 'title') next.displayName = String(update.value ?? '')
       if (update.key === 'slogan') next.slogan = String(update.value ?? '')
       if (update.key === 'author') next.author = String(update.value ?? '')

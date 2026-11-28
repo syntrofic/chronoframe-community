@@ -14,6 +14,7 @@ export function communitySettings(
       slogan: profile?.slogan || '',
       author: profile?.author || '',
       homeView: profile?.homeView || 'photos',
+      avatarUrl: profile?.avatarUrl || '',
       'appearance.theme': profile?.theme || 'system',
       reactionsEnabled: false,
     },

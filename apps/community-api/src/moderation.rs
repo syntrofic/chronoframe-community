@@ -69,6 +69,38 @@ impl Moderator {
         }))
     }
 
+    pub async fn moderate_webp(&self, data: Vec<u8>) -> Result<Decision> {
+        let response = self
+            .client
+            .post(self.base.join("v1/jobs")?)
+            .header("Prefer", "wait=2")
+            .header(header::CONTENT_TYPE, "image/webp")
+            .bearer_auth(&self.token)
+            .body(data)
+            .send()
+            .await?;
+        ensure!(
+            response.status() == StatusCode::ACCEPTED,
+            "Avatar moderation submission returned {}",
+            response.status()
+        );
+        let submitted: Submitted = response.json().await?;
+        ensure!(
+            store::valid_uuid(&submitted.id),
+            "Invalid moderation job ID"
+        );
+        for _ in 0..75 {
+            match self.poll(&submitted.id).await? {
+                Update::Complete(decision) => return Ok(decision),
+                Update::Poll { delay, .. } | Update::Retry { delay } => {
+                    tokio::time::sleep(Duration::from_secs(delay as u64)).await;
+                }
+                Update::Blocked(reason) => bail!(reason),
+            }
+        }
+        bail!("Avatar moderation timed out")
+    }
+
     async fn submit(&self, db: &SqlitePool, images: &ImageService, job: &Job) -> Result<Update> {
         let request = self
             .client

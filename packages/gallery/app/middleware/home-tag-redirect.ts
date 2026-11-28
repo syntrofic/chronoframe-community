@@ -11,6 +11,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const showAlbums = settings.getSetting('app:homeView') === 'albums'
 
   if (showAlbums && typeof to.query.tag === 'string') {
-    return navigateTo({ path: '/photos', query: to.query })
+    const gallery = useGalleryPaths()
+    return navigateTo({ path: gallery.path('/photos'), query: to.query })
   }
 })

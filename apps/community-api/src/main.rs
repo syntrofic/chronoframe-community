@@ -85,6 +85,7 @@ async fn main() -> Result<()> {
         allow_dev_sessions,
         review_digest,
         moderation_enabled: moderator.is_some(),
+        moderator: moderator.clone(),
         casdoor: auth::Casdoor::load()?,
         upload_slots: Semaphore::new(workers::capacity("CHRONOFRAME_UPLOAD_CONCURRENCY", 48)?),
         read_slots: Arc::new(Semaphore::new(64)),

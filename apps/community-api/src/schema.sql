@@ -21,6 +21,15 @@ CREATE TABLE IF NOT EXISTS account_profiles (
     initialized_at INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS profile_avatars (
+    owner TEXT PRIMARY KEY REFERENCES accounts(id),
+    object_id TEXT NOT NULL UNIQUE,
+    bytes INTEGER NOT NULL CHECK(bytes > 0),
+    width INTEGER NOT NULL CHECK(width > 0),
+    height INTEGER NOT NULL CHECK(height > 0),
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
 CREATE TABLE IF NOT EXISTS profile_revisions (
     seq INTEGER PRIMARY KEY,
     id TEXT NOT NULL UNIQUE,

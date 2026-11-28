@@ -7,7 +7,7 @@ use crate::{
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
-    extract::{OriginalUri, Path, Query, Request, State},
+    extract::{DefaultBodyLimit, OriginalUri, Path, Query, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -26,6 +26,7 @@ pub struct App {
     pub allow_dev_sessions: bool,
     pub review_digest: Option<String>,
     pub moderation_enabled: bool,
+    pub moderator: Option<Arc<crate::moderation::Moderator>>,
     pub casdoor: Option<auth::Casdoor>,
     pub upload_slots: Semaphore,
     pub read_slots: Arc<Semaphore>,
@@ -37,6 +38,12 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/tours", get(crate::tours::list).put(crate::tours::update))
         .route("/photos", get(photos))
         .route("/profile", get(profile::read).put(profile::update))
+        .route(
+            "/profile/avatar",
+            post(profile::upload_avatar)
+                .route_layer(DefaultBodyLimit::max(5 * 1024 * 1024 + 64 * 1024))
+                .delete(profile::delete_avatar),
+        )
         .route("/library", get(catalog::library))
         .route("/library/version", get(catalog::library_version))
         .route("/library/recent", get(catalog::recent))
@@ -75,6 +82,7 @@ pub fn router(app: Arc<App>) -> Router {
         ))
         .route("/gallery", get(catalog::gallery))
         .route("/gallery/profile", get(profile::public))
+        .route("/gallery/avatar", get(profile::public_avatar))
         .route("/gallery/albums/{album}", get(catalog::album))
         .route(
             "/gallery/albums/resolve/{segment}",

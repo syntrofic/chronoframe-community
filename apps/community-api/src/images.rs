@@ -64,6 +64,13 @@ struct Image {
     height: i64,
 }
 
+pub struct ConvertedImage {
+    pub object_id: String,
+    pub bytes: i64,
+    pub width: i64,
+    pub height: i64,
+}
+
 impl ImageService {
     pub fn new(base_url: &str, name: String, password: String) -> Result<Self> {
         let base_url = Url::parse(base_url)?;
@@ -91,6 +98,92 @@ impl ImageService {
             password,
             token: Mutex::new(None),
         })
+    }
+
+    pub async fn convert_avatar(
+        &self,
+        owner: &str,
+        request_key: &str,
+        source: Bytes,
+    ) -> Result<ConvertedImage> {
+        let endpoint = self.base_url.join("v1/jobs")?;
+        let options = json!({
+            "format":"webp",
+            "compression":{"max_edge":512,"first_quality":82,"max_bytes":200_000},
+            "destination":{"type":"object","visibility":"private","quota_account_id":owner}
+        })
+        .to_string();
+        let response = self
+            .request(|client| {
+                let form = multipart::Form::new()
+                    .text("options", options.clone())
+                    .part(
+                        "file",
+                        multipart::Part::stream_with_length(source.clone(), source.len() as u64)
+                            .file_name("avatar"),
+                    );
+                client
+                    .post(endpoint.clone())
+                    .header("Idempotency-Key", request_key)
+                    .multipart(form)
+            })
+            .await?;
+        if !response.status().is_success() {
+            let code = service_failure(
+                response
+                    .json::<serde_json::Value>()
+                    .await
+                    .ok()
+                    .and_then(|body| body["error"]["code"].as_str().map(str::to_owned)),
+            );
+            anyhow::bail!(code);
+        }
+        let submitted: Submitted = response.json().await?;
+        ensure!(valid_uuid(&submitted.job_id), "Invalid avatar job ID");
+        for _ in 0..75 {
+            let Some(job) = self.job(&submitted.job_id).await? else {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                continue;
+            };
+            match job.status.as_str() {
+                "succeeded" => {
+                    let result = job.result.context("Missing avatar conversion result")?;
+                    ensure!(
+                        result.kind == "object" && valid_uuid(&result.object_id),
+                        "Invalid avatar conversion result"
+                    );
+                    let image = self.metadata(&result.object_id).await?;
+                    ensure!(
+                        image.object_id == result.object_id
+                            && image.format == "webp"
+                            && image.content_type == "image/webp"
+                            && image.visibility == "private"
+                            && (1..=200_000).contains(&image.bytes)
+                            && (1..=512).contains(&image.width)
+                            && (1..=512).contains(&image.height),
+                        "Invalid converted avatar"
+                    );
+                    return Ok(ConvertedImage {
+                        object_id: result.object_id,
+                        bytes: image.bytes,
+                        width: image.width,
+                        height: image.height,
+                    });
+                }
+                "failed" | "canceled" | "expired" => {
+                    anyhow::bail!(service_failure(job.error.map(|error| error.code)))
+                }
+                _ => {
+                    tokio::time::sleep(Duration::from_millis(if job.poll_after_ms == Some(0) {
+                        100
+                    } else {
+                        1_000
+                    }))
+                    .await;
+                }
+            }
+        }
+        anyhow::bail!("avatar_conversion_timed_out")
     }
 
     async fn access_token(&self) -> Result<String> {
@@ -223,7 +316,7 @@ impl ImageService {
             .await?)
     }
 
-    async fn delete(&self, object: &str) -> Result<()> {
+    pub async fn delete(&self, object: &str) -> Result<()> {
         let endpoint = self.base_url.join(&format!("v1/objects/{object}"))?;
         let response = self
             .request(|client| client.delete(endpoint.clone()))

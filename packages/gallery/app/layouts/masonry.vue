@@ -7,6 +7,10 @@ const { photos } = usePhotos()
 const gallery = useGalleryPaths()
 const route = useRoute()
 const { homeView } = useHomeView()
+const homePath = computed(() => gallery.path('/').replace(/\/$/, '') || '/')
+const isHome = computed(
+  () => route.path === homePath.value || route.path === gallery.path('/'),
+)
 const router = useRouter()
 const { clearAllFilters, toggleFilter } = usePhotoFilters()
 
@@ -37,7 +41,7 @@ watch(
 <template>
   <div class="relative h-screen">
     <div class="h-svh px-1">
-      <ClientOnly v-if="route.path !== '/' || homeView !== 'albums'">
+      <ClientOnly v-if="!isHome || homeView !== 'albums'">
         <MasonryRoot
           :photos="photos"
           columns="auto"

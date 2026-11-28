@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+const isCommunityGallery =
+  useRuntimeConfig().public.gallery.accountPaths === true
 defineProps<{
   stats?: {
     total: number
@@ -43,6 +45,24 @@ defineProps<{
       </AuthState>
       <MasonryItemHeaderSocialLinks variant="embedded" />
       <MasonryItemHeaderFooter variant="embedded" />
+      <div
+        v-if="isCommunityGallery"
+        class="w-full border-t border-neutral-200/70 bg-neutral-100/55 px-3 py-1.5 text-center text-[10px] leading-4 text-neutral-500 dark:border-neutral-800 dark:bg-neutral-950/45 dark:text-neutral-500"
+      >
+        由
+        <a
+          href="https://www.syntrofic.com"
+          target="_blank"
+          rel="noreferrer"
+          class="font-medium text-neutral-600 underline decoration-neutral-300 underline-offset-2 hover:text-neutral-800 dark:text-neutral-400 dark:decoration-neutral-700 dark:hover:text-neutral-200"
+          >上海联觉律动科技有限公司</a
+        >（Syntrofic）提供服务 ·
+        <a
+          href="mailto:contact@syntrofic.com"
+          class="underline decoration-neutral-300 underline-offset-2 hover:text-neutral-800 dark:decoration-neutral-700 dark:hover:text-neutral-200"
+          >contact@syntrofic.com</a
+        >
+      </div>
     </div>
   </div>
 </template>
