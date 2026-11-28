@@ -5,6 +5,7 @@ mod edits;
 mod images;
 mod metadata;
 mod moderation;
+mod profile;
 mod store;
 mod tours;
 mod workers;

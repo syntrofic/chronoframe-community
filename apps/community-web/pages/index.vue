@@ -7,8 +7,13 @@ const route = useRoute()
 const sourceUrl = useRuntimeConfig().public.gallery.sourceUrl
 const devToken = ref('')
 const galleryPath = computed(() =>
-  state.value?.username
+  state.value?.username && state.value.initialized
     ? '/' + encodeURIComponent(state.value.username) + '/'
+    : null,
+)
+const onboardingPath = computed(() =>
+  state.value?.username && state.value.initialized === false
+    ? '/onboarding'
     : null,
 )
 const loginButton = computed<ButtonProps>(() => ({
@@ -37,7 +42,20 @@ const actions = computed<ButtonProps[]>(() =>
           to: galleryPath.value,
         },
       ]
-    : [loginButton.value],
+    : onboardingPath.value
+      ? [
+          {
+            icon: 'tabler:sparkles',
+            trailingIcon: 'tabler:arrow-right',
+            color: 'neutral',
+            variant: 'subtle',
+            size: 'lg',
+            block: true,
+            label: '完成画廊初始化',
+            to: onboardingPath.value,
+          },
+        ]
+      : [loginButton.value],
 )
 
 async function useDevSession() {

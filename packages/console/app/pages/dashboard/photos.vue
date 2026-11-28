@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { photoLibraryPresentation } from '../../utils/photoLibraryPresentation'
-import { useUploadQueue } from '../../composables/useUploadQueue'
+import { useCommunityPhotoUpload } from '../../composables/useCommunityPhotoUpload'
 const consoleApi = useConsoleApi()
 const consolePaths = useConsolePaths()
 const galleryPaths = useGalleryPaths()
@@ -74,7 +74,6 @@ const { photos, status, refresh } = usePhotos()
 const quota = inject<ComputedRef<{ used: number; limit: number } | undefined>>(
   'communityPhotoQuota',
 )
-const submittedCommunityPhotos = new Map<string, string>()
 const { filteredPhotos, selectedCounts, hasActiveFilters } = usePhotoFilters()
 const { currentSortIcon, currentSortOption } = usePhotoSort()
 
@@ -133,7 +132,7 @@ const fetchReactions = async (photoIds: string[]) => {
   }
 }
 
-const uploadQueue = useUploadQueue(consolePaths.scoped ? 48 : 3)
+const uploadQueue = useCommunityPhotoUpload(consolePaths.scoped ? 6 : 3)
 const { uploadingFiles } = uploadQueue
 
 interface EditFormState {
@@ -269,7 +268,7 @@ const uploadImage = async (
   signal?: AbortSignal,
 ) => {
   if (consolePaths.scoped) {
-    await uploadCommunityPhoto(
+    await uploadQueue.upload(
       file,
       existingFileId ?? crypto.randomUUID(),
       typeof albumId === 'string' ? albumId : undefined,
@@ -572,133 +571,12 @@ const uploadImage = async (
   }
 }
 
-async function uploadCommunityPhoto(
-  file: File,
-  fileId: string,
-  albumId?: string,
-  signal?: AbortSignal,
-) {
-  const transport = useUpload({ timeout: 60_000 })
-  const item: UploadingFile = {
-    file,
-    fileName: file.name,
-    fileId,
-    status: UploadQueueStatus.Uploading,
-    canAbort: true,
-    abortUpload: transport.abortUpload,
-  }
-  const update = () => {
-    if (uploadingFiles.value.has(fileId))
-      uploadingFiles.value = new Map(uploadingFiles.value).set(fileId, {
-        ...item,
-      })
-  }
-  uploadingFiles.value.set(fileId, item)
-  update()
-  let message = ''
-  const abort = () => transport.abortUpload()
-  signal?.addEventListener('abort', abort)
-  try {
-    signal?.throwIfAborted()
-    const response = await transport.uploadFile(
-      file,
-      {
-        mode: 'single',
-        method: 'POST',
-        url: galleryPaths.path(
-          '/api/uploads?name=' + encodeURIComponent(file.name),
-        ),
-        headers: { ...communitySessionHeaders(), 'Idempotency-Key': fileId },
-      },
-      {
-        onStatusChange(value) {
-          if (value === UploadTransportStatus.Finalizing)
-            item.status = UploadQueueStatus.Finalizing
-          item.canAbort = isInFlightTransportStatus(value)
-          update()
-        },
-        onProgress(progress) {
-          item.progress = progress.percentage
-          item.uploadProgress = progress
-          update()
-        },
-        onError(_error, xhr) {
-          if (xhr.status === 409 || xhr.status === 429) {
-            try {
-              if (JSON.parse(xhr.responseText).error === 'photo_quota_exceeded')
-                message = '已达到照片配额上限。'
-            } catch {
-              /* Use the transport error for non-JSON failures. */
-            }
-          }
-        },
-      },
-    )
-    const { id } = JSON.parse(response.responseText) as { id: string }
-    submittedCommunityPhotos.set(fileId, id)
-    item.status = UploadQueueStatus.Processing
-    item.progress = 100
-    if (albumId) {
-      try {
-        const result = await consoleApi<AddPhotosToAlbumResult>(
-          '/api/albums/' + albumId + '/photos',
-          {
-            method: 'POST',
-            body: { photoIds: [id] },
-          },
-        )
-        if (result.missing) item.warning = '照片已上传，请在相册中重新添加。'
-      } catch {
-        item.warning = '照片已上传，请在相册中重新添加。'
-      }
-    }
-  } catch (error) {
-    item.status = UploadQueueStatus.Error
-    item.error =
-      message || (error instanceof Error ? error.message : String(error))
-  } finally {
-    signal?.removeEventListener('abort', abort)
-    item.canAbort = false
-    update()
-  }
-}
-
-watch(photos, (items) => {
-  if (!submittedCommunityPhotos.size) return
-  const updated = new Map(uploadingFiles.value)
-  const byId = new Map(items.map((photo) => [photo.id, photo as ConsolePhoto]))
-  for (const [fileId, photoId] of submittedCommunityPhotos) {
-    const item = updated.get(fileId)
-    const photo = byId.get(photoId)
-    const review = photo?.community
-    if (!item) {
-      submittedCommunityPhotos.delete(fileId)
-    } else if (
-      review &&
-      (review.imageState === 'failed' ||
-        review.imageState === 'rejected' ||
-        review.textState === 'rejected')
-    ) {
-      updated.set(fileId, {
-        ...item,
-        status: UploadQueueStatus.Error,
-        error: review.reason || '图片或文字审核未通过。',
-      })
-      submittedCommunityPhotos.delete(fileId)
-    } else if (photo?.originalUrl) {
-      updated.set(fileId, { ...item, status: UploadQueueStatus.Completed })
-      submittedCommunityPhotos.delete(fileId)
-    }
-  }
-  uploadingFiles.value = updated
-})
-
 if (consolePaths.scoped)
   useLibraryRefresh(
     refresh,
     () =>
       status.value !== 'pending' &&
-      (submittedCommunityPhotos.size > 0 ||
+      (uploadQueue.submittedCommunityPhotos.size > 0 ||
         photos.value.some((photo: ConsolePhoto) => {
           const review = photo.community
           return (
@@ -1129,7 +1007,7 @@ const startTaskStatusCheck = (taskId: number, fileId: string) => {
 // 手动移除上传任务
 const removeUploadingFile = (fileId: string) => {
   const uploadingFile = uploadingFiles.value.get(fileId)
-  submittedCommunityPhotos.delete(fileId)
+  uploadQueue.submittedCommunityPhotos.delete(fileId)
 
   // 如果任务还在进行中，先清理定时器
   if (uploadingFile?.taskId) {

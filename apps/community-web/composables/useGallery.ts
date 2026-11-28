@@ -1,8 +1,17 @@
 export interface Session {
   id: string | null
   username: string | null
+  initialized: boolean
   casdoor_available: boolean
   dev_sessions: boolean
+}
+
+export interface GalleryProfile {
+  displayName: string
+  author: string
+  slogan: string
+  homeView: 'photos' | 'albums'
+  theme: 'light' | 'dark' | 'system'
 }
 
 export interface TextDraft {

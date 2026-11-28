@@ -40,6 +40,34 @@ pub async fn open(path: &Path) -> Result<SqlitePool> {
     )
     .execute(&db)
     .await?;
+    let profiles_migrated: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name='20261128_account_profiles')",
+    )
+    .fetch_one(&db)
+    .await?;
+    if !profiles_migrated {
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query(
+            "INSERT OR IGNORE INTO account_profiles(owner,initialized_at)
+             SELECT id,unixepoch() FROM accounts",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO profile_revisions(id,owner,body,state)
+             SELECT lower(hex(randomblob(16))),n.owner,
+                    json_object('displayName',n.username,'author','','slogan','','homeView','photos','theme','system'),
+                    'approved'
+             FROM account_names n
+             WHERE NOT EXISTS(SELECT 1 FROM profile_revisions r WHERE r.owner=n.owner)",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("INSERT INTO schema_migrations(name) VALUES ('20261128_account_profiles')")
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+    }
     sqlx::query(
         "INSERT INTO edits(id,target_type,target_id,body,state)
          SELECT lower(hex(randomblob(16))), 'photo', u.id,
@@ -52,7 +80,9 @@ pub async fn open(path: &Path) -> Result<SqlitePool> {
     sqlx::query(
         "DELETE FROM moderation_jobs WHERE
          (kind='image' AND NOT EXISTS(SELECT 1 FROM uploads WHERE id=moderation_jobs.target_id AND state='pending_review'))
-         OR (kind='edit' AND NOT EXISTS(SELECT 1 FROM edits WHERE id=moderation_jobs.target_id AND state='pending'))"
+         OR (kind='edit'
+           AND NOT EXISTS(SELECT 1 FROM edits WHERE id=moderation_jobs.target_id AND state='pending')
+           AND NOT EXISTS(SELECT 1 FROM profile_revisions WHERE id=moderation_jobs.target_id AND state='pending'))"
     ).execute(&db).await?;
     Ok(db)
 }

@@ -23,9 +23,6 @@ const user = computed(() =>
 const mapStyle = useRuntimeConfig().public.gallery.mapStyle
 const settings = useSettingsStore()
 settings.isInitialized = true
-watchEffect(() => {
-  settings.data = communitySettings(user.value, mapStyle)
-})
 
 const appTitle = useSettingRef('app:title')
 useHead({
@@ -47,6 +44,23 @@ const {
         )
       : Promise.resolve(null),
   { default: () => null, watch: [() => Boolean(route.meta.accountConsole)] },
+)
+
+watchEffect(() => {
+  settings.data = communitySettings(
+    user.value,
+    mapStyle,
+    gallery.value?.profile,
+  )
+})
+
+watch(
+  () => [state.value?.id, state.value?.initialized, route.path] as const,
+  ([id, initialized, path]) => {
+    if (id && initialized === false && path !== '/onboarding')
+      navigateTo('/onboarding', { replace: true })
+  },
+  { immediate: true },
 )
 
 const origin = useRequestURL().origin

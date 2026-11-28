@@ -103,6 +103,11 @@ export default defineNuxtConfig({
         ['account-console-photos', '/photos', 'photos.vue'],
         ['account-console-albums', '/albums', 'albums.vue'],
         ['account-console-queue', '/queue', 'queue.vue'],
+        [
+          'account-console-settings',
+          '/settings/general',
+          'settings/general.vue',
+        ],
       ] as const) {
         pages.push({
           name,
