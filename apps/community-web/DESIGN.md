@@ -21,14 +21,14 @@ Astryx 的 `reset.css` 等样式是全局的，只随本页加载。`middleware/
 ## 组件语言
 
 - 主行动是 `Button variant="primary" size="lg"`，登录不可用时禁用并显示 `Banner`。
-- 事实列表的三个图标（免费、大陆网络优化、国际网络优化）是自绘的 24 栅格 SVG（`lib/landing-icons.ts` 中的 `FactFreeIcon`、`FactMainlandIcon`、`FactGlobalIcon`），每个由 `ic-shape`（主体）和 `ic-detail`（细节）两层构成，描边、圆角统一，由各方案的 CSS 决定线性、双色或渐变徽章的表现。
+- 三个服务特点图标（免费、大陆网络优化、国际网络优化）和 ChronoFrame 商标是自绘的扁平图标，见 `lib/landing-icons.ts`。Astryx 的图标体系只有 chevron、check、calendar 这类界面语义图标，没有礼物、定位、地球，所以自绘。语言统一：24 栅格，纯色，无渐变、无阴影；`ic-solid` 实心主体，`ic-cut` / `ic-cut-fill` 用底色镂出细节，`ic-line` 是同宽（1.7）的圆角线条。底板是纯色圆角方块，没有描边和阴影。镂空色由底板的 `--ic-cut` 提供。
 - 图标必须是有状态组件：`Icon` 要把 `data-size` 等属性透传给 SVG，函数式组件（例如 `@heroicons/vue`）只会透传 class/style，图标会撑满容器。
 
 ## 图像
 
 - 配图是两张真实截图：桌面整屏截图（含浏览器框与任务栏日期，`public/images/gallery-shot-desktop.webp`，1600×1000）和手机截图（通用外框合成，`gallery-shot-phone.webp`，836×1728，透明背景）。内容都是未登录状态下的 `https://gallery.syntrofic.com/demo/`，联系邮箱已模糊。换图只需覆盖这两个文件，说明见 `public/images/README.md`。照片与截图来源见 `.impeccable/assets/pages-index-vue.md`。
-- 截图一律按自然比例显示，不使用 `object-fit: cover` 裁切，不拉伸；舞台容器只负责背景和留白。手机宽度下改用手机图。
-- 整页有三套版式，由 `?layout=a|b|c` 切换（`html[data-landing-layout]`，DOM 相同，只换 CSS）：A 左右分栏的卡片（默认、推荐）、B 居中大图、C 深色舞台加桌面与手机叠放。确定方案后应删除不用的版式 CSS。
+- 右侧舞台里两张图叠放：桌面图在左上，手机图压在右下角，都按自然比例显示，不使用 `object-fit: cover`，不裁切不拉伸；舞台只负责背景和留白。窄屏下手机图占比加大，仍保持叠放。
+- 版式是左文右图的单卡片（已确定，不再提供 `?layout=` 切换）。标题 9 个字符固定一行：容器查询单位 `cqi` 按容器宽度取字号，不支持时退回 `vw`。
 - 图片只用于展示公开画廊的样子，不能包装成用户评价、背书或统计数据。
 
 ## 动效
