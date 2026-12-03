@@ -1,10 +1,10 @@
 # Asset provenance: pages/index.vue
 
-## `public/images/gallery-cover-portrait.webp` (900×1125) and `gallery-cover-landscape.webp` (1000×625)
+## `public/images/gallery-shot-desktop.webp` (1600×1000) and `gallery-shot-phone.webp` (836×1728, alpha)
 
 Type: screenshots of the production public showcase gallery at `https://gallery.syntrofic.com/demo/`, captured on 2026-12-03 with an unauthenticated headless Chromium session. The frames contain only the public photo masonry. Username chrome, email addresses, and signed-in UI were excluded before export.
 
-Method: the live `/demo/` page was opened logged-out, images were allowed to finish loading, then a 900×1125 (4:5) desktop viewport and a 1000×625 (16:10) viewport were captured at 2× device scale. Each capture was clipped to the photo wall and cover-cropped with Lanczos to the shipping pixel size, then encoded as WebP quality 76. Final sizes are about 141 KB and 106 KB.
+Method (2026-12-04): the desktop image is a read-only capture of the whole X screen of the box desktop (maximised Chrome on the live `/demo/` page, logged out, panel clock set to Asia/Tokyo), resized to 1600×1000 and encoded as WebP; the contact email in the sidebar is blurred. The phone image is a headless Chrome 390×844 capture of `/demo/` (email blurred) composited into a generic hand-drawn SVG/CSS phone frame with a Tokyo status-bar time and an address bar showing gallery.syntrofic.com/demo/, exported with alpha as WebP. No vendor marks are used.
 
 The photos visible in the screenshots are the twelve CC0 Wikimedia Commons landscapes published in the public album「公开风景示例」（`/demo/`, album slug `landscapes`). Each photo’s title and description on the gallery page records author, source URL and CC0 license:
 
@@ -23,4 +23,4 @@ The photos visible in the screenshots are the twelve CC0 Wikimedia Commons lands
 | 火山口湖雪山（CC0） | [Snow covered mountains at Crater Lake (Unsplash).jpg](https://commons.wikimedia.org/wiki/File:Snow_covered_mountains_at_Crater_Lake_(Unsplash).jpg) | Nitish Meena | CC0 |
 | 暮色雪山与湖（CC0） | [Life-of-Pix-free-stock-photos-sunset-mountain-lake-snow-BlakeVerdoorn (24300500596).jpg](https://commons.wikimedia.org/wiki/File:Life-of-Pix-free-stock-photos-sunset-mountain-lake-snow-BlakeVerdoorn_(24300500596).jpg) | www.Pixel.la Free Stock Photos | CC0 |
 
-Replace the two WebP files (keep these pixel sizes and aspect ratios) to update the login covers. The screenshots must not be described as a testimonial, endorsement, or user statistic.
+Replace the two WebP files (keep these pixel sizes and aspect ratios) to update the login screenshots. They must not be described as a testimonial, endorsement, or user statistic.

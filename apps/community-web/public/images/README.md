@@ -1,10 +1,14 @@
-# 登录页封面图
+# 登录页配图
 
-只替换这两个文件就可以换图，不必改页面代码。用 `object-fit: cover` 铺满对应容器，按容器比例出图，避免多余裁切。
+只替换这两个文件就可以换图，不必改页面代码。页面按图片自然比例显示（不裁切、不拉伸），舞台容器只提供背景和留白。
 
-| 用途                                    | 文件                           | 容器比例 | 建议像素 |
-| --------------------------------------- | ------------------------------ | -------- | -------- |
-| 桌面（两栏，图在右侧）                  | `gallery-cover-portrait.webp`  | 4:5      | 900×1125 |
-| 手机（堆叠，图在上方，视口宽度 ≤623px） | `gallery-cover-landscape.webp` | 16:10    | 1000×625 |
+| 用途                                                           | 文件                        | 比例      | 像素      |
+| -------------------------------------------------------------- | --------------------------- | --------- | --------- |
+| 桌面浏览器整屏截图（含浏览器边框、标签栏、地址栏和任务栏日期） | `gallery-shot-desktop.webp` | 16:10     | 1600×1000 |
+| 手机截图（通用手机外框 + 状态栏 + 地址栏，透明背景）           | `gallery-shot-phone.webp`   | 约 1:2.07 | 836×1728  |
 
-当前文件是 2026-12-03 用未登录的 headless 浏览器拍摄的生产页 [https://gallery.syntrofic.com/demo/](https://gallery.syntrofic.com/demo/) 公开风景示例相册，按上面的比例裁切后导出。截图只包含公开照片墙，不含用户名、邮箱或登录态。相册内照片均为 Wikimedia Commons 的 CC0 风景照，来源见 `.impeccable/assets/pages-index-vue.md`。
+来源（2026-12-04）：
+
+- 桌面图是 box 桌面上最大化 Chrome 打开 [https://gallery.syntrofic.com/demo/](https://gallery.syntrofic.com/demo/) 时对整块 X 屏幕的只读截取。面板时钟已设为 Asia/Tokyo。侧栏里的联系邮箱做了模糊处理。
+- 手机图是 headless Chrome 以 390×844 拍摄的 `/demo/`，合成到自绘的通用手机外框（SVG/CSS，无任何品牌标识）里，状态栏时间为东京时间，地址栏显示 `gallery.syntrofic.com/demo/`。联系邮箱同样做了模糊处理。
+- 截图只包含公开照片墙，不含登录态。照片均为 Wikimedia Commons 的 CC0 风景照，来源见 `.impeccable/assets/pages-index-vue.md`。
