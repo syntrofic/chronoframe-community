@@ -1,280 +1,393 @@
 <script setup lang="ts">
-import type { ButtonProps } from '@nuxt/ui'
+// 登录/介绍页：Astryx login-split 模板，用 Vue 3 移植版 @syntrofic/core 搭建。
+// Astryx 的 reset.css 等样式是全局的，只随本页加载；站内跳转进入本页会改为整页跳转，
+// 见 middleware/landing-hard-nav.global.ts。
+import {
+  ArrowRightIcon,
+  GiftIcon,
+  GlobeAltIcon,
+  PhotoIcon,
+  SignalIcon,
+  SparklesIcon,
+} from '../lib/landing-icons'
+import { Theme } from '@syntrofic/core/theme'
+import { AppShell } from '@syntrofic/core/AppShell'
+import { HStack, StackItem, VStack } from '@syntrofic/core/Stack'
+import { Grid } from '@syntrofic/core/Grid'
+import { Center } from '@syntrofic/core/Center'
+import { Card } from '@syntrofic/core/Card'
+import { Section } from '@syntrofic/core/Section'
+import { Text } from '@syntrofic/core/Text'
+import { Icon } from '@syntrofic/core/Icon'
+import { TextInput } from '@syntrofic/core/TextInput'
+import { Button } from '@syntrofic/core/Button'
+import { Link } from '@syntrofic/core/Link'
+import { Banner } from '@syntrofic/core/Banner'
+import '@syntrofic/core/reset.css'
+import '@syntrofic/core/styles.css'
+import '~/assets/astryx/theme-neutral.css'
+import '~/assets/astryx/fonts.css'
 
+definePageMeta({ layout: false })
 useHead({ title: '公益相册' })
+
 const { state, fetch: fetchSession } = useUserSession()
 const route = useRoute()
 const sourceUrl = useRuntimeConfig().public.gallery.sourceUrl
+
+// Neutral 是已构建主题：样式由上面的 theme-neutral.css 提供，这里只输出作用域属性。
+const theme = { name: 'neutral', __built: true, tokens: {} } as never
+const columns = { minWidth: 240, repeat: 'fit' } as const
+
 const devToken = ref('')
+const isConnecting = ref(false)
 
-const galleryPath = computed(() =>
-  state.value?.username && state.value.initialized
-    ? '/' + encodeURIComponent(state.value.username) + '/'
-    : null,
-)
-const onboardingPath = computed(() =>
-  state.value?.username && state.value.initialized === false
-    ? '/onboarding'
-    : null,
-)
-
-const primaryAction = computed<ButtonProps>(() => {
-  if (galleryPath.value) {
+const primary = computed(() => {
+  const user = state.value?.username
+  if (user && state.value?.initialized) {
     return {
-      icon: 'tabler:photo',
-      trailingIcon: 'tabler:arrow-right',
+      icon: PhotoIcon,
       label: '进入我的图库',
-      size: 'xl',
-      color: 'neutral',
-      variant: 'solid',
-      to: galleryPath.value,
-      class: 'landing-primary-button',
+      href: '/' + encodeURIComponent(user) + '/',
+      isDisabled: false,
     }
   }
-  if (onboardingPath.value) {
+  if (user && state.value?.initialized === false) {
     return {
-      icon: 'tabler:sparkles',
-      trailingIcon: 'tabler:arrow-right',
+      icon: SparklesIcon,
       label: '完成画廊初始化',
-      size: 'xl',
-      color: 'neutral',
-      variant: 'solid',
-      to: onboardingPath.value,
-      class: 'landing-primary-button',
+      href: '/onboarding',
+      isDisabled: false,
     }
   }
   return {
-    icon: 'tabler:login',
-    trailingIcon: 'tabler:arrow-right',
+    icon: ArrowRightIcon,
     label: '登录或注册',
-    size: 'xl',
-    color: 'neutral',
-    variant: 'solid',
-    to: '/api/auth/login',
-    external: true,
-    disabled: !state.value?.casdoor_available,
-    class: 'landing-primary-button',
+    href: '/api/auth/login',
+    isDisabled: !state.value?.casdoor_available,
   }
 })
 
+const loginFailed = computed(() => route.query.login === 'failed')
+const loginUnavailable = computed(
+  () =>
+    !state.value?.username &&
+    !state.value?.casdoor_available &&
+    !state.value?.dev_sessions,
+)
+
 const facts = [
-  { icon: 'tabler:shield-check', label: '公开前审核' },
-  { icon: 'tabler:lock-square-rounded', label: '未分享不公开' },
-  { icon: 'tabler:heart-handshake', label: '免费公益服务' },
+  { icon: GiftIcon, label: '免费' },
+  { icon: SignalIcon, label: '大陆网络优化' },
+  { icon: GlobeAltIcon, label: '国际网络优化' },
 ]
 
-async function useDevSession() {
-  sessionStorage.setItem('gallery-dev-session', devToken.value.trim())
-  await fetchSession()
+async function connectDevSession() {
+  const token = devToken.value.trim()
+  if (!token) return
+  isConnecting.value = true
+  try {
+    sessionStorage.setItem('gallery-dev-session', token)
+    await fetchSession()
+  } finally {
+    isConnecting.value = false
+  }
 }
 </script>
 
 <template>
-  <main
-    class="landing-page flex h-svh flex-col overflow-hidden bg-[#FFFFFF] text-[#0A0A0A]"
-  >
-    <header
-      class="flex h-16 shrink-0 items-center justify-between border-b border-[#0A0A0A]/10 px-5 sm:px-8"
+  <Theme :theme="theme">
+    <AppShell
+      height="fill"
+      variant="wash"
+      :content-padding="0"
     >
-      <div class="flex items-center gap-3">
-        <img
-          src="/web-app-manifest-192x192.png"
-          alt=""
-          class="size-9 rounded-full object-cover ring-1 ring-[#0A0A0A]/15"
-        />
-        <span class="text-sm font-semibold tracking-tight sm:text-base">
-          ChronoFrame 公益相册
-        </span>
-      </div>
-      <a
-        :href="sourceUrl"
-        target="_blank"
-        rel="noreferrer"
-        class="hidden rounded-full px-3 py-2 text-sm font-medium text-[#0A0A0A]/70 transition hover:bg-[#F5F5F5] hover:text-[#0A0A0A] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#0A0A0A] sm:inline-flex"
-        >源代码</a
+      <Center
+        axis="both"
+        :padding="6"
+        class="login-split"
       >
-    </header>
+        <VStack
+          :gap="4"
+          width="100%"
+        >
+          <div class="login-split__card">
+            <Card
+              :padding="0"
+              width="100%"
+            >
+              <Grid
+                :columns="columns"
+                :gap="8"
+                align="stretch"
+                class="login-split__grid"
+              >
+                <Section
+                  variant="transparent"
+                  :padding="0"
+                  height="100%"
+                >
+                  <VStack
+                    :gap="4"
+                    height="100%"
+                  >
+                    <HStack
+                      :gap="2"
+                      v-align="center"
+                    >
+                      <Icon :icon="PhotoIcon" />
+                      <Text
+                        type="body"
+                        weight="bold"
+                        >ChronoFrame 公益相册</Text
+                      >
+                    </HStack>
 
-    <section
-      class="grid min-h-0 flex-1 lg:grid-cols-[0.82fr_1.18fr]"
-      aria-labelledby="landing-title"
-    >
-      <div
-        class="flex min-h-0 items-center px-5 py-5 sm:px-8 lg:px-14 lg:py-8 xl:px-20"
-      >
-        <div class="w-full max-w-xl">
-          <p
-            class="text-sm font-semibold tracking-[0.22em] text-[#737373] uppercase"
-          >
-            免费公益相册
-          </p>
-          <h1
-            id="landing-title"
-            class="mt-4 text-balance text-4xl font-bold leading-[1.03] tracking-[-0.045em] text-[#0A0A0A] sm:text-5xl xl:text-6xl"
-          >
-            把照片整理成一座公开画廊。
-          </h1>
-          <p
-            class="mt-5 max-w-lg text-pretty text-base leading-8 text-[#737373] sm:text-lg"
-          >
-            上传作品，整理照片墙和相册，再决定哪些内容公开。公开前会经过审核，未分享的照片仍然只属于你。
-          </p>
+                    <StackItem size="fill">
+                      <Center
+                        axis="vertical"
+                        height="100%"
+                      >
+                        <VStack
+                          :gap="4"
+                          h-align="stretch"
+                          width="100%"
+                        >
+                          <VStack
+                            :gap="1"
+                            class="login-split__headline"
+                          >
+                            <Text
+                              type="display-1"
+                              as="h1"
+                              text-wrap="nowrap"
+                              class="login-split__title"
+                              >尽情展示您的作品！</Text
+                            >
+                            <Text
+                              type="body"
+                              color="secondary"
+                              size="sm"
+                            >
+                              我们提供免费的画廊服务。您的图片上线前会自动交由审核模块审核。
+                            </Text>
+                          </VStack>
 
-          <div class="mt-7 flex flex-wrap items-center gap-4">
-            <UButton
-              v-bind="primaryAction"
-              class="rounded-md px-6"
-              data-landing-action="hero"
-            />
-            <p class="text-sm font-medium text-[#737373]">
-              统一登录入口，支持注册新账号
-            </p>
+                          <Text
+                            type="supporting"
+                            color="secondary"
+                          >
+                            统一登录入口，支持注册新账号
+                          </Text>
+
+                          <Button
+                            :label="primary.label"
+                            variant="primary"
+                            size="lg"
+                            :icon="primary.icon"
+                            :href="primary.href"
+                            :is-disabled="primary.isDisabled"
+                            data-landing-action="primary"
+                          />
+
+                          <Banner
+                            v-if="loginFailed"
+                            status="error"
+                            title="登录未完成，请重试。"
+                          />
+                          <Banner
+                            v-else-if="loginUnavailable"
+                            status="info"
+                            title="登录暂不可用，请稍后重试。"
+                          />
+
+                          <HStack
+                            :gap="5"
+                            wrap="wrap"
+                            aria-label="服务特点"
+                            class="login-split__facts"
+                          >
+                            <HStack
+                              v-for="fact in facts"
+                              :key="fact.label"
+                              :gap="2"
+                              v-align="center"
+                            >
+                              <Icon
+                                :icon="fact.icon"
+                                color="secondary"
+                                size="lg"
+                                class="login-split__fact-icon"
+                              />
+                              <Text
+                                type="supporting"
+                                weight="semibold"
+                              >
+                                {{ fact.label }}
+                              </Text>
+                            </HStack>
+                          </HStack>
+
+                          <VStack
+                            v-if="state?.dev_sessions && !state.username"
+                            :gap="3"
+                          >
+                            <TextInput
+                              v-model:value="devToken"
+                              label="开发会话"
+                              type="password"
+                              is-required
+                            />
+                            <Button
+                              label="连接"
+                              variant="secondary"
+                              :is-loading="isConnecting"
+                              @click="connectDevSession"
+                            />
+                          </VStack>
+                        </VStack>
+                      </Center>
+                    </StackItem>
+
+                    <Text
+                      type="supporting"
+                      color="secondary"
+                    >
+                      <Link
+                        href="/demo/"
+                        type="supporting"
+                        >公开风景示例</Link
+                      >
+                    </Text>
+                  </VStack>
+                </Section>
+
+                <!--
+                  封面图：只替换下面两个文件即可换图，不必改代码。
+                  桌面（两栏，容器 4:5）：public/images/gallery-cover-portrait.webp，建议 900×1125
+                  手机（堆叠，容器 16:10，视口 ≤623px）：public/images/gallery-cover-landscape.webp，建议 1000×625
+                  图片用 object-fit: cover 铺满。当前是未登录拍摄的 https://gallery.syntrofic.com/demo/ 真机截图。
+                -->
+                <div class="login-split__image">
+                  <Card
+                    variant="transparent"
+                    :padding="0"
+                    class="login-split__cover"
+                  >
+                    <picture>
+                      <source
+                        media="(max-width: 623px)"
+                        srcset="/images/gallery-cover-landscape.webp"
+                        width="1000"
+                        height="625"
+                      />
+                      <img
+                        src="/images/gallery-cover-portrait.webp"
+                        width="900"
+                        height="1125"
+                        alt="公益相册公开风景示例页的真实界面：瀑布、湖泊与雪山照片墙"
+                        fetchpriority="high"
+                        decoding="async"
+                      />
+                    </picture>
+                  </Card>
+                </div>
+              </Grid>
+            </Card>
           </div>
 
-          <p
-            v-if="route.query.login === 'failed'"
-            class="mt-4 text-sm font-medium text-error"
-            role="status"
-          >
-            登录未完成，请重试。
-          </p>
-          <p
-            v-else-if="
-              !galleryPath && !state?.casdoor_available && !state?.dev_sessions
-            "
-            class="mt-4 text-sm text-[#737373]"
-            role="status"
-          >
-            登录暂不可用，请稍后重试。
-          </p>
-
-          <ul
-            class="mt-7 hidden flex-wrap gap-x-5 gap-y-2 sm:flex"
-            aria-label="服务特点"
-          >
-            <li
-              v-for="fact in facts"
-              :key="fact.label"
-              class="flex items-center gap-2 text-sm font-semibold text-[#0A0A0A]/76"
+          <VStack h-align="center">
+            <Text
+              type="supporting"
+              color="secondary"
             >
-              <Icon
-                :name="fact.icon"
-                class="size-4 text-[#737373]"
-              />
-              {{ fact.label }}
-            </li>
-          </ul>
-
-          <form
-            v-if="state?.dev_sessions && !galleryPath"
-            class="mt-6 flex max-w-md items-end gap-2 rounded-2xl border border-[#0A0A0A]/12 bg-white/55 p-3"
-            @submit.prevent="useDevSession"
-          >
-            <UFormField
-              label="开发会话"
-              class="flex-1"
+              由
+              <Link
+                href="https://www.syntrofic.com"
+                is-external-link
+                type="supporting"
+              >
+                上海联觉律动科技有限公司
+              </Link>
+              （Syntrofic）提供服务 ·
+              <Link
+                href="mailto:contact@syntrofic.com"
+                type="supporting"
+              >
+                contact@syntrofic.com
+              </Link>
+            </Text>
+            <Link
+              :href="sourceUrl"
+              is-external-link
+              type="supporting"
             >
-              <UInput
-                v-model="devToken"
-                type="password"
-                required
-                class="w-full"
-              />
-            </UFormField>
-            <UButton
-              type="submit"
-              variant="soft"
-              >连接</UButton
-            >
-          </form>
-        </div>
-      </div>
-
-      <div
-        class="flex min-h-0 items-center justify-center border-t border-[#0A0A0A]/10 bg-[#FAFAFA] p-4 sm:p-6 lg:border-t-0 lg:border-l lg:p-10"
-      >
-        <figure
-          class="w-full max-w-[920px] overflow-hidden rounded-xl border border-[#0A0A0A]/12 bg-white shadow-[0_18px_44px_rgba(0,0,0,0.08)]"
-          aria-label="公开风景示例画廊界面截图"
-        >
-          <div
-            class="flex h-10 items-center gap-3 border-b border-[#0A0A0A]/10 bg-[#FAFAFA] px-4"
-          >
-            <span
-              class="flex gap-1.5"
-              aria-hidden="true"
-            >
-              <span class="size-2.5 rounded-full bg-[#D4D4D4]" />
-              <span class="size-2.5 rounded-full bg-[#A3A3A3]" />
-              <span class="size-2.5 rounded-full bg-[#D4D4D4]" />
-            </span>
-            <span class="truncate text-xs font-semibold text-[#0A0A0A]/62">
-              gallery.syntrofic.com/demo · 公开风景示例
-            </span>
-          </div>
-          <img
-            src="/images/gallery-live-screenshot.webp"
-            alt="使用公开风景照片呈现的 ChronoFrame 公益相册真实界面截图"
-            class="block w-full"
-            decoding="async"
-          />
-        </figure>
-      </div>
-    </section>
-
-    <footer
-      class="flex min-h-14 shrink-0 flex-col justify-center border-t border-[#0A0A0A]/10 bg-[#FFFFFF] px-5 py-2 text-xs text-[#737373] sm:px-8 md:flex-row md:items-center md:justify-between"
-    >
-      <p>
-        由
-        <a
-          href="https://www.syntrofic.com"
-          target="_blank"
-          rel="noreferrer"
-          class="font-semibold text-[#0A0A0A] underline decoration-[#D4D4D4] underline-offset-4 hover:decoration-[#0A0A0A]"
-          >上海联觉律动科技有限公司</a
-        >
-        （Syntrofic）提供服务 ·
-        <a
-          href="mailto:contact@syntrofic.com"
-          class="underline decoration-[#D4D4D4] underline-offset-4 hover:decoration-[#0A0A0A]"
-          >contact@syntrofic.com</a
-        >
-      </p>
-      <a
-        :href="sourceUrl"
-        target="_blank"
-        rel="noreferrer"
-        class="mt-1 font-medium underline decoration-[#D4D4D4] underline-offset-4 hover:decoration-[#0A0A0A] md:mt-0"
-        >本版本源代码 · AGPL-3.0</a
-      >
-    </footer>
-  </main>
+              本版本源代码 · AGPL-3.0
+            </Link>
+          </VStack>
+        </VStack>
+      </Center>
+    </AppShell>
+  </Theme>
 </template>
 
 <style scoped>
-.landing-page {
-  font-family:
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'Noto Sans SC',
-    sans-serif;
+.login-split {
+  min-block-size: 100%;
+  background: var(--color-background-body);
 }
-
-.landing-page ::selection {
-  background: #e5e5e5;
-  color: #262626;
+.login-split__card {
+  inline-size: 100%;
+  max-inline-size: 1000px;
+  margin-inline: auto;
+  container: login-split / inline-size;
 }
-
-.landing-primary-button {
-  background: #0a0a0a;
-  color: white;
+.login-split__card :deep(.login-split__headline) {
+  inline-size: 100%;
+  min-inline-size: 0;
 }
-
-.landing-primary-button:hover {
-  background: #262626;
+/* :deep — Astryx Text root does not get this page's scoped data-v. */
+.login-split__card :deep(.login-split__title[data-type='display-1']) {
+  display: block;
+  max-inline-size: 100%;
+  white-space: nowrap;
+  text-wrap: nowrap;
+  font-size: clamp(1.0625rem, 7.2vw, var(--text-display-1-size));
+  line-height: 1.25;
+}
+.login-split__facts :deep(.login-split__fact-icon) {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.login-split__grid {
+  padding: var(--spacing-8);
+}
+.login-split__image {
+  position: relative;
+  inline-size: 100%;
+  aspect-ratio: 4 / 5;
+}
+.login-split__image :deep(.login-split__cover) {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+.login-split__image :deep(picture),
+.login-split__image :deep(img) {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+@container login-split (max-width: 575px) {
+  .login-split__grid {
+    padding: var(--spacing-4);
+  }
+  .login-split__image {
+    order: -1;
+    aspect-ratio: 16 / 10;
+  }
 }
 </style>
