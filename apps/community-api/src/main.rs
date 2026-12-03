@@ -5,6 +5,7 @@ mod edits;
 mod images;
 mod metadata;
 mod moderation;
+mod objects;
 mod profile;
 mod store;
 mod tours;
@@ -57,6 +58,7 @@ async fn main() -> Result<()> {
         &endpoint,
         env::var("IMAGE_SERVICE_NAME").context("Set IMAGE_SERVICE_NAME")?,
         env::var("IMAGE_SERVICE_PASSWORD").context("Set IMAGE_SERVICE_PASSWORD")?,
+        objects::Objects::load()?,
     )?);
     let review_digest = match env::var("CHRONOFRAME_REVIEW_TOKEN") {
         Ok(token)

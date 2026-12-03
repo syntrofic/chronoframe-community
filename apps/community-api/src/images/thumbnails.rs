@@ -1,4 +1,4 @@
-use super::{ImageService, Submitted, THUMB_BYTES, THUMB_EDGE, THUMB_WAKE, WAKE};
+use super::{ImageService, Kept, Submitted, THUMB_BYTES, THUMB_EDGE, THUMB_WAKE, WAKE, derived_id};
 use crate::store::{WORK_LEASE_SECONDS, uuid, valid_uuid};
 use anyhow::{Context, Result, ensure};
 use serde_json::json;
@@ -9,7 +9,6 @@ use std::sync::Arc;
 struct Thumbnail {
     photo_id: String,
     request_key: String,
-    owner: String,
     source: String,
     bytes: Option<i64>,
     state: String,
@@ -30,7 +29,7 @@ async fn claim(db: &SqlitePool) -> Result<Option<Thumbnail>> {
           ORDER BY t.next_at,u.created_at LIMIT 1) RETURNING photo_id,lease"
     ).bind(uuid()).bind(WORK_LEASE_SECONDS).fetch_optional(&mut *tx).await?;
     let result = if let Some((photo, lease)) = row {
-        sqlx::query_as("SELECT t.photo_id,t.request_key,u.owner,u.object_id AS source,t.bytes,
+        sqlx::query_as("SELECT t.photo_id,t.request_key,u.object_id AS source,t.bytes,
                         t.state,u.state AS parent_state,t.job_id,t.object_id,t.lease
                         FROM thumbnails t JOIN uploads u ON t.photo_id=u.id WHERE t.photo_id=? AND t.lease=?")
             .bind(photo).bind(lease).fetch_optional(&mut *tx).await?
@@ -113,9 +112,9 @@ async fn advance(db: &SqlitePool, service: &ImageService, work: &Thumbnail) -> R
                 return Ok(());
             }
             let endpoint = service.base_url.join("v1/jobs")?;
-            let options = json!({"format":"webp","source_object_id":work.source,
-                "compression":{"max_edge":THUMB_EDGE,"first_quality":78,"max_bytes":THUMB_BYTES},
-                "destination":{"type":"object","visibility":"private","quota_account_id":work.owner}});
+            let options = json!({"format":"webp",
+                "source":service.source(service.objects.image_key(&work.source)),
+                "compression":{"max_edge":THUMB_EDGE,"first_quality":78,"max_bytes":THUMB_BYTES}});
             let response = service
                 .request(|client| {
                     client
@@ -141,25 +140,19 @@ async fn advance(db: &SqlitePool, service: &ImageService, work: &Thumbnail) -> R
             match service.job(id).await? {
                 Some(job) if job.status == "succeeded" => {
                     let result = job.result.context("Missing thumbnail result")?;
-                    ensure!(
-                        result.kind == "object" && valid_uuid(&result.object_id),
-                        "Invalid thumbnail result"
+                    let object = derived_id(
+                        "thumbnail",
+                        &format!("{}\n{}", work.photo_id, work.request_key),
                     );
-                    let image = service.metadata(&result.object_id).await?;
-                    let valid = image.object_id == result.object_id
-                        && image.format == "webp"
-                        && image.content_type == "image/webp"
-                        && image.visibility == "private"
-                        && (1..=THUMB_BYTES).contains(&image.bytes)
-                        && (1..=THUMB_EDGE).contains(&image.width)
-                        && (1..=THUMB_EDGE).contains(&image.height);
-                    (
-                        if valid { "ready" } else { "discard" },
-                        None,
-                        Some(result.object_id),
-                        Some(image.bytes),
-                        0,
-                    )
+                    match service
+                        .keep(&result, &object, THUMB_BYTES, THUMB_EDGE)
+                        .await?
+                    {
+                        Kept::Stored(image) => {
+                            ("ready", None, Some(image.object_id), Some(image.bytes), 0)
+                        }
+                        Kept::Invalid | Kept::Expired => ("failed", None, None, None, 0),
+                    }
                 }
                 Some(job) if !matches!(job.status.as_str(), "failed" | "canceled" | "expired") => {
                     ("converting", work.job_id.clone(), None, None, 1)

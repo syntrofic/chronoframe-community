@@ -53,7 +53,7 @@ pnpm exec nuxt dev apps/community-web
 
 公益站后台显示账号自己的数据。运行监控、存储配置和站点级设置由站点运维管理。修改照片或相册后，后台保留审核状态，访客继续看到已批准版本。
 
-- `POST /{user}/api/uploads?name=…` 接收原始文件和 UUID 格式的 `Idempotency-Key`，立即返回 `202`、任务 ID 和查询地址。原图最长暂存在任务队列中，Rust 在发给图片服务前提取 EXIF、尺寸和原始大小。图片服务接收任务后，Rust 清空源文件；WebP 成品由图片服务长期保存。
+- `POST /{user}/api/uploads?name=…` 接收原始文件和 UUID 格式的 `Idempotency-Key`，立即返回 `202`、任务 ID 和查询地址。原图最长暂存在任务队列中，Rust 在发给图片服务前提取 EXIF、尺寸和原始大小，再把原图写入 S3 的 `sources/` 前缀并提交转换任务。图片服务接收任务后，Rust 清空队列里的源文件；转换完成后，Rust 下载 WebP 成品写入 S3，再删除 `sources/` 下的原图。
 - 输出限制为 WebP 且最多 2,800,000 字节。详情页分别读取拍摄信息和 WebP 的现有尺寸及体积，精确 GPS 仅对照片所有者可见。处理失败会释放上传名额。待审、驳回、待删除都占用名额，删除成功后释放。每账号最多 2666 张，多个相册引用同一张照片只占一个名额。
 - `GET /{user}/api/library` 返回本人照片、文字草稿、已通过版本和处理状态。`PUT /{user}/api/photos/{id}` 编辑照片名称和说明。`GET/POST /{user}/api/albums` 查询和创建相册，`PUT/DELETE /{user}/api/albums/{id}` 编辑或删除相册。通过 `POST /{user}/api/albums/{id}/photos` 可将本人照片追加到相册草稿，重复请求只保留一份关联。
 - 首次展示照片需要图片审核和文字审核均通过。用户后台会在图片审核期间显示独立的图片占位，并在名称、说明未通过前用文字占位。有旧版时保留其展示，新文字版本经批准后再替换。删除相册保留照片，相册默认私有。开启访客访问需要审核，关闭分享立即生效。
@@ -63,11 +63,25 @@ pnpm exec nuxt dev apps/community-web
 
 ## WebP、缩略图与并发
 
-主图和缩略图均以私有对象保存。后端从原始图片提取拍摄信息，再提交主图转码。审核读取主图对象的完整字节。图片通过后，从同一主图异步派生最长边 720 像素的有损 WebP，验证大小不超过 200,000 字节。列表、选图和相册封面读取缩略图。查看器读取最多 2,800,000 字节的主图。两种资源共用相册可见性和文字审核条件。已有成品可用 `chronoframe-community-api backfill-thumbnails` 补图，重复执行按照片 ID 去重。
+主图、缩略图和头像均以私有对象保存在 S3 兼容存储中，浏览器只经 Rust 读取，不直接访问存储。后端从原始图片提取拍摄信息，再提交主图转码。审核读取主图对象的完整字节。图片通过后，从同一主图异步派生最长边 720 像素的有损 WebP，验证大小不超过 200,000 字节。列表、选图和相册封面读取缩略图。查看器读取最多 2,800,000 字节的主图。两种资源共用相册可见性和文字审核条件。已有成品可用 `chronoframe-community-api backfill-thumbnails` 补图，重复执行按照片 ID 去重。
 
-转换器接受 `POST /v1/jobs`，原图使用 multipart 的 `options` 与 `file`，派生图以 JSON 的 `source_object_id` 指定源对象。两个任务分别使用持久化的幂等键。缩略图压缩参数为 `{"max_bytes":200000,"max_edge":720,"first_quality":78}`。配置项目专用的每用户存储容量时，主图与缩略图合计预留 7,998,000,000 字节。
+转换器接受 JSON `POST /v1/jobs`，用 `source: {bucket, key}` 指定 S3 中的原图或主图，成品只在图片服务保留 30 分钟，由 Rust 取回后写入 S3。两个任务分别使用持久化的幂等键。缩略图压缩参数为 `{"max_bytes":200000,"max_edge":720,"first_quality":78}`。图片服务需要用只读密钥读取 `CHRONOFRAME_S3_BUCKET`，并在其 `IMAGE_S3_GRANTS` 中为本项目凭据开放该 bucket 的 `CHRONOFRAME_S3_PREFIX` 前缀。
 
 `CHRONOFRAME_CONVERSION_CONCURRENCY` 和 `CHRONOFRAME_REVIEW_CONCURRENCY` 默认均为 48，后者分别用于图片和文字队列。缩略图默认 8 路。队列收到通知立即领取工作，重启后根据数据库租约恢复。转换器可按像素、格式、可用内存和项目配额控制实际运行数，审核按下游的 Retry-After 调度。
+
+## 对象存储
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `CHRONOFRAME_S3_ENDPOINT` | 必填 | S3 端点，形如 `http://127.0.0.1:9000`，使用路径风格寻址 |
+| `CHRONOFRAME_S3_REGION` | `us-east-1` | SigV4 签名区域 |
+| `CHRONOFRAME_S3_BUCKET` | 必填 | 私有 bucket |
+| `CHRONOFRAME_S3_PREFIX` | 空 | 键前缀，空或以 `/` 结尾 |
+| `CHRONOFRAME_S3_ACCESS_KEY_ID`、`CHRONOFRAME_S3_SECRET_ACCESS_KEY` | 必填 | 读写密钥，也可用 `_FILE` 变量指向文件 |
+
+键布局：成品为 `<前缀><object_id>.webp`（主图、缩略图、头像相同），转换中的原图为 `<前缀>sources/<任务 ID>`。数据库仍只保存 `object_id`。
+
+从旧版图片服务迁移时，用图片服务仓库的 `scripts/export_objects.py` 把私有对象导出到 `<bucket>/<credential_id>/<object_id>.webp`，再把 `CHRONOFRAME_S3_PREFIX` 设为 `<credential_id>/`。已有的 `object_id` 无需改写，`backfill-thumbnails` 同样适用。本版本必须与只读 S3 原图的新版图片服务同时上线。
 
 ## 异步审核合同
 
