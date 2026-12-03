@@ -4,10 +4,10 @@
 // 见 middleware/landing-hard-nav.global.ts。
 import {
   ArrowRightIcon,
-  HeartIcon,
-  LockClosedIcon,
+  GiftIcon,
+  GlobeAltIcon,
   PhotoIcon,
-  ShieldCheckIcon,
+  SignalIcon,
   SparklesIcon,
 } from '../lib/landing-icons'
 import { Theme } from '@syntrofic/core/theme'
@@ -77,9 +77,9 @@ const loginUnavailable = computed(
 )
 
 const facts = [
-  { icon: ShieldCheckIcon, label: '公开前审核' },
-  { icon: LockClosedIcon, label: '未分享不公开' },
-  { icon: HeartIcon, label: '免费公益服务' },
+  { icon: GiftIcon, label: '免费' },
+  { icon: SignalIcon, label: '大陆网络优化' },
+  { icon: GlobeAltIcon, label: '国际网络优化' },
 ]
 
 async function connectDevSession() {
@@ -153,19 +153,23 @@ async function connectDevSession() {
                           h-align="stretch"
                           width="100%"
                         >
-                          <VStack :gap="1">
+                          <VStack
+                            :gap="1"
+                            class="login-split__headline"
+                          >
                             <Text
                               type="display-1"
                               as="h1"
+                              text-wrap="nowrap"
+                              class="login-split__title"
+                              >尽情展示您的作品！</Text
                             >
-                              把照片整理成一座公开画廊。
-                            </Text>
                             <Text
                               type="body"
                               color="secondary"
                               size="sm"
                             >
-                              上传作品，整理照片墙和相册，再决定哪些内容公开。公开前会经过审核，未分享的照片仍然只属于你。
+                              我们提供免费的画廊服务。您的图片上线前会自动交由审核模块审核。
                             </Text>
                           </VStack>
 
@@ -201,6 +205,7 @@ async function connectDevSession() {
                             :gap="5"
                             wrap="wrap"
                             aria-label="服务特点"
+                            class="login-split__facts"
                           >
                             <HStack
                               v-for="fact in facts"
@@ -211,6 +216,8 @@ async function connectDevSession() {
                               <Icon
                                 :icon="fact.icon"
                                 color="secondary"
+                                size="lg"
+                                class="login-split__fact-icon"
                               />
                               <Text
                                 type="supporting"
@@ -255,7 +262,12 @@ async function connectDevSession() {
                   </VStack>
                 </Section>
 
-                <!-- 封面：absolute 铺满单元格 + object-fit: cover，任何宽高比都不留白、不变形。 -->
+                <!--
+                  封面图：只替换下面两个文件即可换图，不必改代码。
+                  桌面（两栏，容器 4:5）：public/images/gallery-cover-portrait.webp，建议 900×1125
+                  手机（堆叠，容器 16:10，视口 ≤623px）：public/images/gallery-cover-landscape.webp，建议 1000×625
+                  图片用 object-fit: cover 铺满。当前是未登录拍摄的 https://gallery.syntrofic.com/demo/ 真机截图。
+                -->
                 <div class="login-split__image">
                   <Card
                     variant="transparent"
@@ -273,7 +285,7 @@ async function connectDevSession() {
                         src="/images/gallery-cover-portrait.webp"
                         width="900"
                         height="1125"
-                        alt="公开风景照片组成的相册照片墙：瀑布、湖泊与雪山"
+                        alt="公益相册公开风景示例页的真实界面：瀑布、湖泊与雪山照片墙"
                         fetchpriority="high"
                         decoding="async"
                       />
@@ -329,6 +341,23 @@ async function connectDevSession() {
   max-inline-size: 1000px;
   margin-inline: auto;
   container: login-split / inline-size;
+}
+.login-split__card :deep(.login-split__headline) {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+/* :deep — Astryx Text root does not get this page's scoped data-v. */
+.login-split__card :deep(.login-split__title[data-type='display-1']) {
+  display: block;
+  max-inline-size: 100%;
+  white-space: nowrap;
+  text-wrap: nowrap;
+  font-size: clamp(1.0625rem, 7.2vw, var(--text-display-1-size));
+  line-height: 1.25;
+}
+.login-split__facts :deep(.login-split__fact-icon) {
+  width: 2.5rem;
+  height: 2.5rem;
 }
 .login-split__grid {
   padding: var(--spacing-8);
