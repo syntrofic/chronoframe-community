@@ -383,7 +383,7 @@ pub async fn upload_avatar(
         .ok_or(PROFILE_MISSING)?;
     let converted = app
         .images
-        .convert_avatar(&owner, &store::uuid(), source)
+        .convert_avatar(&store::uuid(), source)
         .await
         .map_err(|error| {
             tracing::warn!(%error, "Avatar conversion failed");

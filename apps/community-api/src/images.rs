@@ -1,10 +1,12 @@
 mod thumbnails;
+use crate::objects::Objects;
 use crate::store::{MAX_WEBP_BYTES, WORK_LEASE_SECONDS, valid_uuid};
 use anyhow::{Context, Result, ensure};
 use axum::body::Bytes;
-use reqwest::{Client, RequestBuilder, Response, StatusCode, Url, multipart};
+use reqwest::{Client, RequestBuilder, Response, StatusCode, Url};
 use serde::Deserialize;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use sqlx::{FromRow, SqlitePool};
 use std::time::{Duration, Instant};
 pub use thumbnails::thumbnail_worker;
@@ -21,6 +23,7 @@ pub struct ImageService {
     name: String,
     password: String,
     token: Mutex<Option<(String, Instant)>>,
+    pub objects: Objects,
 }
 
 #[derive(Deserialize)]
@@ -45,23 +48,17 @@ struct Job {
 struct JobResult {
     #[serde(rename = "type")]
     kind: String,
-    object_id: String,
+    format: String,
+    content_type: String,
+    bytes: i64,
+    width: i64,
+    height: i64,
+    download_url: String,
 }
 
 #[derive(Deserialize)]
 struct ServiceError {
     code: String,
-}
-
-#[derive(Deserialize)]
-struct Image {
-    object_id: String,
-    format: String,
-    content_type: String,
-    visibility: String,
-    bytes: i64,
-    width: i64,
-    height: i64,
 }
 
 pub struct ConvertedImage {
@@ -71,8 +68,25 @@ pub struct ConvertedImage {
     pub height: i64,
 }
 
+/// What happened to a finished conversion result.
+enum Kept {
+    Stored(ConvertedImage),
+    Invalid,
+    Expired,
+}
+
+/// A stable object ID for one conversion, so a retried store overwrites the same key.
+fn derived_id(kind: &str, seed: &str) -> String {
+    let digest = Sha256::digest(format!("{kind}\n{seed}"));
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    uuid::Builder::from_random_bytes(bytes)
+        .into_uuid()
+        .to_string()
+}
+
 impl ImageService {
-    pub fn new(base_url: &str, name: String, password: String) -> Result<Self> {
+    pub fn new(base_url: &str, name: String, password: String, objects: Objects) -> Result<Self> {
         let base_url = Url::parse(base_url)?;
         ensure!(
             matches!(base_url.scheme(), "http" | "https")
@@ -97,35 +111,102 @@ impl ImageService {
             name,
             password,
             token: Mutex::new(None),
+            objects,
         })
     }
 
-    pub async fn convert_avatar(
+    fn source(&self, key: String) -> serde_json::Value {
+        json!({"bucket": self.objects.bucket, "key": key})
+    }
+
+    /// Removes an original that the image service no longer needs. Failures only leak a temporary object.
+    async fn forget_source(&self, id: &str) {
+        if let Err(error) = self.objects.delete(&self.objects.source_key(id)).await {
+            tracing::warn!(%error, "Could not remove a processed original");
+        }
+    }
+
+    /// Checks a finished result, downloads it, and stores it as a private object.
+    async fn keep(
         &self,
-        owner: &str,
+        result: &JobResult,
+        object_id: &str,
+        max_bytes: i64,
+        max_edge: i64,
+    ) -> Result<Kept> {
+        let valid = result.kind == "temporary"
+            && result.format == "webp"
+            && result.content_type == "image/webp"
+            && (1..=max_bytes).contains(&result.bytes)
+            && (1..=max_edge).contains(&result.width)
+            && (1..=max_edge).contains(&result.height)
+            && result
+                .download_url
+                .strip_prefix("/v1/jobs/")
+                .and_then(|rest| rest.strip_suffix("/result"))
+                .is_some_and(valid_uuid);
+        if !valid {
+            return Ok(Kept::Invalid);
+        }
+        let endpoint = self.base_url.join(&result.download_url[1..])?;
+        let response = self
+            .request(|client| {
+                client
+                    .get(endpoint.clone())
+                    .timeout(Duration::from_secs(120))
+            })
+            .await?;
+        if matches!(response.status().as_u16(), 404 | 410) {
+            return Ok(Kept::Expired);
+        }
+        let response = response.error_for_status()?;
+        ensure!(
+            response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .is_some_and(|value| value == "image/webp"),
+            "Unexpected result type"
+        );
+        let body = response.bytes().await?;
+        ensure!(body.len() as i64 == result.bytes, "Result length changed");
+        self.objects
+            .put(&self.objects.image_key(object_id), body, "image/webp")
+            .await?;
+        Ok(Kept::Stored(ConvertedImage {
+            object_id: object_id.to_owned(),
+            bytes: result.bytes,
+            width: result.width,
+            height: result.height,
+        }))
+    }
+
+    pub async fn convert_avatar(&self, request_key: &str, source: Bytes) -> Result<ConvertedImage> {
+        let key = self.objects.source_key(request_key);
+        self.objects
+            .put(&key, source, "application/octet-stream")
+            .await?;
+        let converted = self.convert_avatar_source(request_key, key).await;
+        self.forget_source(request_key).await;
+        converted
+    }
+
+    async fn convert_avatar_source(
+        &self,
         request_key: &str,
-        source: Bytes,
+        key: String,
     ) -> Result<ConvertedImage> {
         let endpoint = self.base_url.join("v1/jobs")?;
         let options = json!({
             "format":"webp",
             "compression":{"max_edge":512,"first_quality":82,"max_bytes":200_000},
-            "destination":{"type":"object","visibility":"private","quota_account_id":owner}
-        })
-        .to_string();
+            "source": self.source(key)
+        });
         let response = self
             .request(|client| {
-                let form = multipart::Form::new()
-                    .text("options", options.clone())
-                    .part(
-                        "file",
-                        multipart::Part::stream_with_length(source.clone(), source.len() as u64)
-                            .file_name("avatar"),
-                    );
                 client
                     .post(endpoint.clone())
                     .header("Idempotency-Key", request_key)
-                    .multipart(form)
+                    .json(&options)
             })
             .await?;
         if !response.status().is_success() {
@@ -148,27 +229,14 @@ impl ImageService {
             match job.status.as_str() {
                 "succeeded" => {
                     let result = job.result.context("Missing avatar conversion result")?;
-                    ensure!(
-                        result.kind == "object" && valid_uuid(&result.object_id),
-                        "Invalid avatar conversion result"
-                    );
-                    let image = self.metadata(&result.object_id).await?;
-                    ensure!(
-                        image.object_id == result.object_id
-                            && image.format == "webp"
-                            && image.content_type == "image/webp"
-                            && image.visibility == "private"
-                            && (1..=200_000).contains(&image.bytes)
-                            && (1..=512).contains(&image.width)
-                            && (1..=512).contains(&image.height),
-                        "Invalid converted avatar"
-                    );
-                    return Ok(ConvertedImage {
-                        object_id: result.object_id,
-                        bytes: image.bytes,
-                        width: image.width,
-                        height: image.height,
-                    });
+                    return match self
+                        .keep(&result, &derived_id("avatar", request_key), 200_000, 512)
+                        .await?
+                    {
+                        Kept::Stored(image) => Ok(image),
+                        Kept::Invalid => anyhow::bail!("Invalid converted avatar"),
+                        Kept::Expired => anyhow::bail!("avatar_result_expired"),
+                    };
                 }
                 "failed" | "canceled" | "expired" => {
                     anyhow::bail!(service_failure(job.error.map(|error| error.code)))
@@ -228,17 +296,11 @@ impl ImageService {
     }
 
     pub async fn content(&self, object_id: &str, bytes: u64) -> Result<Response> {
-        let endpoint = self
-            .base_url
-            .join(&format!("v1/objects/{object_id}/content"))?;
         let response = self
-            .request(|client| {
-                client
-                    .get(endpoint.clone())
-                    .timeout(Duration::from_secs(120))
-            })
+            .objects
+            .get(&self.objects.image_key(object_id))
             .await?
-            .error_for_status()?;
+            .context("Stored image is missing")?;
         ensure!(
             response
                 .headers()
@@ -252,11 +314,15 @@ impl ImageService {
     }
 
     async fn submit(&self, work: &Work, source: Bytes) -> Result<Result<String, String>> {
+        let key = self.objects.source_key(&work.id);
+        self.objects
+            .put(&key, source, "application/octet-stream")
+            .await?;
         let endpoint = self.base_url.join("v1/jobs")?;
         let mut options = json!({
             "format":"webp",
             "compression":{"max_bytes":MAX_WEBP_BYTES},
-            "destination":{"type":"object","visibility":"private","quota_account_id":work.owner}
+            "source": self.source(key)
         });
         if let Some(blocks) = work.max_blocks {
             options["compression"]["max_32px_blocks"] = json!(blocks);
@@ -264,20 +330,12 @@ impl ImageService {
         if let Some(quality) = work.first_quality {
             options["compression"]["first_quality"] = json!(quality);
         }
-        let options = options.to_string();
         let response = self
             .request(|client| {
-                let form = multipart::Form::new()
-                    .text("options", options.clone())
-                    .part(
-                        "file",
-                        multipart::Part::stream_with_length(source.clone(), source.len() as u64)
-                            .file_name("upload"),
-                    );
                 client
                     .post(endpoint.clone())
                     .header("Idempotency-Key", &work.id)
-                    .multipart(form)
+                    .json(&options)
             })
             .await?;
         if matches!(response.status().as_u16(), 400 | 409 | 413 | 415 | 422) {
@@ -288,6 +346,7 @@ impl ImageService {
                     .ok()
                     .and_then(|body| body["error"]["code"].as_str().map(str::to_owned)),
             );
+            self.forget_source(&work.id).await;
             return Ok(Err(code));
         }
         let submitted: Submitted = response.error_for_status()?.json().await?;
@@ -306,25 +365,8 @@ impl ImageService {
         Ok(Some(response.error_for_status()?.json().await?))
     }
 
-    async fn metadata(&self, object: &str) -> Result<Image> {
-        let endpoint = self.base_url.join(&format!("v1/objects/{object}"))?;
-        Ok(self
-            .request(|client| client.get(endpoint.clone()))
-            .await?
-            .error_for_status()?
-            .json()
-            .await?)
-    }
-
     pub async fn delete(&self, object: &str) -> Result<()> {
-        let endpoint = self.base_url.join(&format!("v1/objects/{object}"))?;
-        let response = self
-            .request(|client| client.delete(endpoint.clone()))
-            .await?;
-        if response.status() != StatusCode::NOT_FOUND {
-            response.error_for_status()?;
-        }
-        Ok(())
+        self.objects.delete(&self.objects.image_key(object)).await
     }
 }
 
@@ -342,7 +384,6 @@ fn service_failure(code: Option<String>) -> String {
 #[derive(FromRow)]
 struct Work {
     id: String,
-    owner: String,
     state: String,
     created_at: i64,
     job_id: Option<String>,
@@ -357,7 +398,7 @@ async fn claim(db: &SqlitePool) -> Result<Option<Work>> {
     Ok(sqlx::query_as("UPDATE uploads SET next_at=unixepoch()+?
                        WHERE id=(SELECT id FROM uploads WHERE state IN ('queued','converting','deleting')
                                  AND next_at<=unixepoch() ORDER BY next_at, created_at, id LIMIT 1)
-                       RETURNING id,owner,state,created_at,job_id,object_id,failure,
+                       RETURNING id,state,created_at,job_id,object_id,failure,
                        EXISTS(SELECT 1 FROM source_facts WHERE photo_id=uploads.id) AS facts_captured,
                        (SELECT max_32px_blocks FROM upload_output_limits WHERE photo_id=uploads.id) AS max_blocks,
                        (SELECT first_quality FROM render_options WHERE photo_id=uploads.id) AS first_quality")
@@ -439,33 +480,32 @@ async fn advance(db: &SqlitePool, images: &ImageService, work: Work) -> Result<(
             match job.status.as_str() {
                 "succeeded" => {
                     let result = job.result.context("Missing conversion result")?;
-                    ensure!(
-                        result.kind == "object" && valid_uuid(&result.object_id),
-                        "Invalid conversion result"
-                    );
-                    let image = images.metadata(&result.object_id).await?;
-                    let valid = image.object_id == result.object_id
-                        && image.format == "webp"
-                        && image.content_type == "image/webp"
-                        && image.visibility == "private"
-                        && (1..=MAX_WEBP_BYTES as i64).contains(&image.bytes)
-                        && image.width > 0
-                        && image.height > 0;
-                    let (state, failure) = if valid {
-                        ("pending_review", None)
-                    } else {
-                        ("deleting", Some("invalid_webp_result"))
-                    };
-                    sqlx::query("UPDATE uploads SET state=?,failure=?,object_id=?,bytes=?,width=?,height=?,next_at=unixepoch()
-                                 WHERE id=? AND state='converting'")
-                        .bind(state).bind(failure).bind(result.object_id).bind(image.bytes)
-                        .bind(image.width).bind(image.height).bind(&work.id).execute(db).await?;
-                    crate::moderation::IMAGE_WAKE.notify_one();
-                    crate::moderation::EDIT_WAKE.notify_one();
+                    let object_id = derived_id("upload", &work.id);
+                    match images
+                        .keep(&result, &object_id, MAX_WEBP_BYTES as i64, i64::MAX)
+                        .await?
+                    {
+                        Kept::Stored(image) => {
+                            sqlx::query("UPDATE uploads SET state='pending_review',failure=NULL,object_id=?,bytes=?,width=?,height=?,next_at=unixepoch()
+                                         WHERE id=? AND state='converting'")
+                                .bind(image.object_id).bind(image.bytes)
+                                .bind(image.width).bind(image.height).bind(&work.id).execute(db).await?;
+                            crate::moderation::IMAGE_WAKE.notify_one();
+                            crate::moderation::EDIT_WAKE.notify_one();
+                        }
+                        Kept::Invalid => {
+                            settle(db, &work, "failed", Some("invalid_webp_result")).await?
+                        }
+                        Kept::Expired => {
+                            settle(db, &work, "failed", Some("result_expired")).await?
+                        }
+                    }
+                    images.forget_source(&work.id).await;
                 }
                 "failed" | "canceled" | "expired" => {
                     let code = service_failure(job.error.map(|error| error.code));
                     settle(db, &work, "failed", Some(&code)).await?;
+                    images.forget_source(&work.id).await;
                 }
                 _ => release(db, &work, if job.poll_after_ms == Some(0) { 0 } else { 1 }).await?,
             }
@@ -483,6 +523,7 @@ async fn advance(db: &SqlitePool, images: &ImageService, work: Work) -> Result<(
             if let Some(id) = &work.object_id {
                 images.delete(id).await?;
             }
+            images.forget_source(&work.id).await;
             let state = if work.failure.as_deref() == Some("invalid_webp_result") {
                 "failed"
             } else {
