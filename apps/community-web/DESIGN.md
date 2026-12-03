@@ -21,14 +21,14 @@ Astryx 的 `reset.css` 等样式是全局的，只随本页加载。`middleware/
 ## 组件语言
 
 - 主行动是 `Button variant="primary" size="lg"`，登录不可用时禁用并显示 `Banner`。
-- 事实列表使用放大的 Heroicons outline 图标（礼物、信号、地球，见 `lib/landing-icons.ts`），经 `Icon` 渲染，视觉尺寸 2.5rem。
+- 三个服务特点图标（免费、大陆网络优化、国际网络优化）和 ChronoFrame 商标是自绘的扁平图标，见 `lib/landing-icons.ts`。Astryx 的图标体系只有 chevron、check、calendar 这类界面语义图标，没有礼物、定位、地球，所以自绘。语言统一：24 栅格，纯色，无渐变、无阴影；`ic-solid` 实心主体，`ic-cut` / `ic-cut-fill` 用底色镂出细节，`ic-line` 是同宽（1.7）的圆角线条。底板是纯色圆角方块，没有描边和阴影。镂空色由底板的 `--ic-cut` 提供。
 - 图标必须是有状态组件：`Icon` 要把 `data-size` 等属性透传给 SVG，函数式组件（例如 `@heroicons/vue`）只会透传 class/style，图标会撑满容器。
 
 ## 图像
 
-- 封面是未登录拍摄的生产页 `https://gallery.syntrofic.com/demo/` 公开相册截图，按容器比例裁切，画面不含用户名、邮箱或登录态。换图只需覆盖 `public/images/gallery-cover-portrait.webp`（900×1125，4:5）和 `gallery-cover-landscape.webp`（1000×625，16:10），说明见 `public/images/README.md`。照片与截图来源见 `.impeccable/assets/pages-index-vue.md`。
-- 图片容器只由 CSS 定义尺寸：桌面 `aspect-ratio: 4/5`，堆叠后 `16/10`；`<img>` 用 `position: absolute` 等价的 `width/height: 100%` 加 `object-fit: cover`，在任何视口宽高下铺满、不留白边、不变形。
-- 桌面和手机各一张图（`gallery-cover-portrait.webp` 900×1125、`gallery-cover-landscape.webp` 1000×625），用 `<picture>` 按 623px 断点切换，各自按显示比例裁切。
+- 配图是两张真实截图：桌面整屏截图（含浏览器框与任务栏日期，`public/images/gallery-shot-desktop.webp`，1600×1000）和手机截图（通用外框合成，`gallery-shot-phone.webp`，836×1728，透明背景）。内容都是未登录状态下的 `https://gallery.syntrofic.com/demo/`，联系邮箱已模糊。换图只需覆盖这两个文件，说明见 `public/images/README.md`。照片与截图来源见 `.impeccable/assets/pages-index-vue.md`。
+- 右侧舞台里两张图叠放：桌面图在左上，手机图压在右下角，都按自然比例显示，不使用 `object-fit: cover`，不裁切不拉伸；舞台只负责背景和留白。窄屏下手机图占比加大，仍保持叠放。
+- 版式是左文右图的单卡片（已确定，不再提供 `?layout=` 切换）。标题 9 个字符固定一行：容器查询单位 `cqi` 按容器宽度取字号，不支持时退回 `vw`。
 - 图片只用于展示公开画廊的样子，不能包装成用户评价、背书或统计数据。
 
 ## 动效
