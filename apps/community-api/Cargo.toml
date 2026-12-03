@@ -8,6 +8,7 @@ license = "AGPL-3.0-only"
 anyhow = "1"
 axum = { version = "0.8", features = ["multipart"] }
 futures-util = "0.3"
+hmac = "0.12"
 image = { version = "0.25", default-features = false, features = ["webp"] }
 thumbhash = "0.1"
 imagesize = "0.14"

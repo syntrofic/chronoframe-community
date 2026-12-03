@@ -14,6 +14,7 @@ from threading import Lock, Thread
 from uuid import uuid4
 import zlib
 
+import s3
 from smoke import Client, application, chunk, wait_for
 
 
@@ -93,8 +94,6 @@ def run():
     service = os.environ.get("IMAGE_TEST_URL", "http://127.0.0.1:18182")
     creds = {"name": "gallery-automatic-" + str(uuid4()), "password": secrets.token_urlsafe(32)}
     Client(service).call("POST", "/v1/credentials", 201, payload=creds)
-    image_token = Client(service).call("POST", "/v1/tokens", 200, payload=creds)[1]["access_token"]
-    images = Client(service, image_token)
     with TemporaryDirectory() as tmp:
         db = Path(tmp) / "gallery.sqlite"
         if live := os.environ.get("MODERATION_TEST_URL"):
@@ -125,7 +124,8 @@ def run():
                 owner.call("GET", f"/api/photos/{photo}/content", 404)
                 with sqlite3.connect(db) as conn:
                     object_id = conn.execute("SELECT object_id FROM uploads WHERE id=?", (photo,)).fetchone()[0]
-                webp = images.call("GET", f"/v1/objects/{object_id}/content", 200)[1]
+                status, _, webp = s3.request("GET", s3.image_key(object_id))
+                assert status == 200
                 with lock:
                     assert moderator["hashes"] == [sha256(webp).hexdigest()]
                     assert moderator["image_posts"] == 2

@@ -1,4 +1,4 @@
-"""Exercise upload, review, and quota with an isolated image-service instance."""
+"""Exercise upload, review, and quota against image-service and an S3-compatible store (s3lite)."""
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -18,6 +18,8 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid4
 import zlib
+
+import s3
 
 
 def chunk(kind, data):
@@ -97,7 +99,8 @@ def application(db, service, creds, review_token, moderation=None):
     binary = os.environ.get("CHRONOFRAME_TEST_BIN", "target/debug/chronoframe-community-api")
     env = dict(os.environ, CHRONOFRAME_LISTEN=f"127.0.0.1:{port}", CHRONOFRAME_DATABASE=str(db),
                CHRONOFRAME_ALLOW_DEV_SESSIONS="true", IMAGE_SERVICE_URL=service,
-               IMAGE_SERVICE_NAME=creds["name"], IMAGE_SERVICE_PASSWORD=creds["password"])
+               IMAGE_SERVICE_NAME=creds["name"], IMAGE_SERVICE_PASSWORD=creds["password"],
+               **s3.gallery_env())
     if review_token is None:
         env.pop("CHRONOFRAME_REVIEW_TOKEN", None)
     else:
@@ -135,8 +138,6 @@ def run():
     service = os.environ.get("IMAGE_TEST_URL", "http://127.0.0.1:18181")
     creds = {"name": "chronoframe-smoke-" + str(uuid4()), "password": secrets.token_urlsafe(32)}
     Client(service).call("POST", "/v1/credentials", 201, payload=creds)
-    image_token = Client(service).call("POST", "/v1/tokens", 200, payload=creds)[1]["access_token"]
-    images = Client(service, image_token)
     with TemporaryDirectory() as tmp:
         db = Path(tmp) / "gallery.sqlite"
         with application(db, service, creds, secrets.token_urlsafe(32)) as (guest, alice, bob, reviewer):
@@ -185,6 +186,22 @@ def run():
             public_profile = guest.call("GET", "/alice/api/gallery/profile", 200)[1]["profile"]
             assert public_profile["homeView"] == "albums" and public_profile["theme"] == "dark"
             assert guest.call("GET", f"/api/legacy/{alice_session['id']}", 200)[1]["username"] == "alice"
+
+            # Avatars go through the same path: original to S3, source job, WebP kept in S3.
+            boundary = "avatar-" + secrets.token_hex(8)
+            form = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n"
+                    f"Content-Type: image/png\r\n\r\n").encode() + png(600, 400) + f"\r\n--{boundary}--\r\n".encode()
+            avatar = alice.call("POST", "/alice/api/profile/avatar", 200, data=form,
+                                headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})[1]
+            assert avatar["width"] <= 512 and avatar["height"] <= 512 and avatar["bytes"] <= 200_000
+            with sqlite3.connect(db) as conn:
+                avatar_object = conn.execute("SELECT object_id FROM profile_avatars").fetchone()[0]
+            assert s3.request("GET", s3.image_key(avatar_object))[0] == 200
+            served = guest.call("GET", "/alice/api/gallery/avatar", 200)[1]
+            assert served[8:12] == b"WEBP" and len(served) == avatar["bytes"]
+            alice.call("DELETE", "/alice/api/profile/avatar", 204)
+            assert s3.request("GET", s3.image_key(avatar_object))[0] == 404
+            assert not s3.keys(s3.PREFIX + "sources/")
             guest.call("GET", "/alice/api/quota", 401)
             guest.call("GET", "/alice/api/tours", 401)
             bob.call("GET", "/alice/api/tours", 404)
@@ -224,9 +241,10 @@ def run():
             assert sum(status == 204 for status, _ in replies) == 1
             with sqlite3.connect(db) as conn:
                 object_id = conn.execute("SELECT object_id FROM uploads WHERE id=?", (first,)).fetchone()[0]
-            assert images.call("GET", f"/v1/objects/{object_id}", 200)[1]["visibility"] == "private"
-            guest_images = Client(service)
-            guest_images.call("GET", f"/i/{object_id}.webp", 404)
+            status, headers, body = s3.request("GET", s3.image_key(object_id))
+            assert status == 200 and headers["Content-Type"] == "image/webp" and body[8:12] == b"WEBP"
+            assert s3.request("GET", s3.image_key(object_id), signed=False)[0] == 403
+            assert not s3.keys(s3.PREFIX + "sources/"), "processed originals must be removed"
 
             edit_prefix = "/internal/review/edits/claims"
             with ThreadPoolExecutor(3) as pool:
@@ -367,7 +385,7 @@ def run():
                 alice.call("DELETE", f"/community-api/uploads/{photo_id}", 202)
             wait_for(lambda: alice.call("GET", "/community-api/quota", 200)[1]["used"] == 0)
             alice.call("DELETE", f"/community-api/uploads/{first}", 204)
-            images.call("GET", f"/v1/objects/{object_id}", 404)
+            assert s3.request("GET", s3.image_key(object_id))[0] == 404
             with sqlite3.connect(db) as conn:
                 owner = conn.execute("SELECT id FROM accounts WHERE subject='alice'").fetchone()[0]
                 conn.executemany(
