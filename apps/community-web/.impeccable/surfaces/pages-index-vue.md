@@ -28,3 +28,7 @@ FIRST VIEWPORT: The whole page is the first and only viewport. Desktop uses a tw
 FORM: Chosen form 1, the gallery-window concept selected by the user; seed: none (pinned) “画廊橱窗”.
 
 FINISH: reviewed locally at desktop 1440×900 and mobile 390×844; single-viewport contract passed; manual detector passed with zero findings; verdict: PASS with scoped caveat that the independent fresh-eyes review was performed in-thread because subagent use was not authorized in this session. DESIGN.md and asset provenance are documented.
+
+## Update: Vue 3 + Astryx login-split
+
+The page was rebuilt on the Astryx `login-split` template with `@syntrofic/core` (Vue 3 port) and the Neutral theme. The browser-framed screenshot was replaced by a gapless CC0 photo-wall cover that fills its cell with `object-fit: cover` at every viewport. The one-non-scrolling-viewport and gallery-window directions above no longer apply; the page is a centered split card that scrolls inside the Astryx `AppShell` when the viewport is short.

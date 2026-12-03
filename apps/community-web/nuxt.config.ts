@@ -15,6 +15,10 @@ export default defineNuxtConfig({
   dir: { shared: '../../packages/gallery/shared' },
   compatibilityDate: '2025-07-15',
   devtools: { enabled: false },
+  features: {
+    // 登录页带着 Astryx 整套样式（约 700 kB），不内联进 HTML，改为可缓存的外链。
+    inlineStyles: (id) => !id?.includes('/pages/index.vue'),
+  },
   sourcemap: { client: false, server: false },
   nitro: { sourceMap: false },
   vite: { ssr: { noExternal: ['@indoorequal/vue-maplibre-gl'] } },

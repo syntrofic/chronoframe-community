@@ -72,6 +72,7 @@
     "@nuxtjs/color-mode": "4.0.1",
     "@nuxtjs/i18n": "10.6.0",
     "@pinia/nuxt": "^0.11.3",
+    "@syntrofic/core": "0.7.18",
     "@tailwindcss/vite": "^4.3.3",
     "@takumi-rs/core": "2.15.0",
     "@unhead/vue": "3.4.3",
