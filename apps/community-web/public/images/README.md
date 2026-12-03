@@ -9,6 +9,6 @@
 
 来源（2026-12-04）：
 
-- 桌面图是 box 桌面上最大化 Chrome 打开 [https://gallery.syntrofic.com/demo/](https://gallery.syntrofic.com/demo/) 时对整块 X 屏幕的只读截取。面板时钟已设为 Asia/Tokyo。侧栏里的联系邮箱做了模糊处理。
-- 手机图是 headless Chrome 以 390×844 拍摄的 `/demo/`，合成到自绘的通用手机外框（SVG/CSS，无任何品牌标识）里，状态栏时间为东京时间，地址栏显示 `gallery.syntrofic.com/demo/`。联系邮箱同样做了模糊处理。
+- 桌面图是 box 桌面上最大化 Chrome 打开 [https://gallery.syntrofic.com/demo/](https://gallery.syntrofic.com/demo/) 时对整块 X 屏幕的只读截取。任务栏时钟显示的是系统默认时区（北京时间）。侧栏里的联系邮箱做了模糊处理。
+- 手机图是 headless Chrome 以 390×844 拍摄的 `/demo/`，合成到自绘的通用手机外框（SVG/CSS，无任何品牌标识）里，状态栏时间为北京时间（与桌面截图一致），地址栏显示 `gallery.syntrofic.com/demo/`。联系邮箱同样做了模糊处理。
 - 截图只包含公开照片墙，不含登录态。照片均为 Wikimedia Commons 的 CC0 风景照，来源见 `.impeccable/assets/pages-index-vue.md`。

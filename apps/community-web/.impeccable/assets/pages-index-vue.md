@@ -4,7 +4,7 @@
 
 Type: screenshots of the production public showcase gallery at `https://gallery.syntrofic.com/demo/`, captured on 2026-12-03 with an unauthenticated headless Chromium session. The frames contain only the public photo masonry. Username chrome, email addresses, and signed-in UI were excluded before export.
 
-Method (2026-12-04): the desktop image is a read-only capture of the whole X screen of the box desktop (maximised Chrome on the live `/demo/` page, logged out, panel clock set to Asia/Tokyo), resized to 1600×1000 and encoded as WebP; the contact email in the sidebar is blurred. The phone image is a headless Chrome 390×844 capture of `/demo/` (email blurred) composited into a generic hand-drawn SVG/CSS phone frame with a Tokyo status-bar time and an address bar showing gallery.syntrofic.com/demo/, exported with alpha as WebP. No vendor marks are used.
+Method (2026-12-04): the desktop image is a read-only capture of the whole X screen of the box desktop (maximised Chrome on the live `/demo/` page, logged out, taskbar clock left at the system default, Beijing time), resized to 1600×1000 and encoded as WebP; the contact email in the sidebar is blurred. The phone image is a headless Chrome 390×844 capture of `/demo/` (email blurred) composited into a generic hand-drawn SVG/CSS phone frame with a Beijing-time status bar (matching the desktop image) and an address bar showing gallery.syntrofic.com/demo/, exported with alpha as WebP. No vendor marks are used.
 
 The photos visible in the screenshots are the twelve CC0 Wikimedia Commons landscapes published in the public album「公开风景示例」（`/demo/`, album slug `landscapes`). Each photo’s title and description on the gallery page records author, source URL and CC0 license:
 
